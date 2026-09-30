@@ -816,10 +816,13 @@ export interface CountryEvent {
   resniped_at: string | null;
 }
 
+/** country history filter: the two resnipe values refine "lost" */
+export type CountryFilter = "gained" | "lost" | "resniped" | "notresniped";
+
 export async function fetchCountryHistory(
   offset: number,
   limit: number,
-  event?: "gained" | "lost" | "resniped",
+  event?: CountryFilter,
   ruleset = 0
 ): Promise<{ rows: CountryEvent[]; total: number }> {
   const p = new URLSearchParams({

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { mapUrl } from "../rulesets";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { fetchClears, fetchCountryHistory, fetchGlobalHistory } from "../api";
+import { fetchClears, fetchCountryHistory, fetchGlobalHistory, type CountryFilter } from "../api";
 import { firstPlaceLabel, useCountryCode } from "../country";
 import { ctxMenuStyle } from "../ctxmenu";
 import { displayGrade, fmtDateTime, fmtNum } from "../format";
@@ -133,7 +133,7 @@ function CountryList({
   onCtx,
   ruleset,
 }: {
-  filter: "" | "gained" | "lost" | "resniped";
+  filter: "" | CountryFilter;
   onCtx: OnMapContext;
   ruleset: number;
 }) {
@@ -317,7 +317,12 @@ function GlobalList({
 export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
   const country = useCountryCode();
   const [src, setSrc] = useState<"country" | "global">("country");
-  const [frFilter, setFrFilter] = useState<"" | "gained" | "lost" | "resniped">("");
+  const [frFilter, setFrFilter] = useState<"" | CountryFilter>("");
+  // the resnipe chip refines "lost": while it is on, Lost stays lit
+  const lostScope =
+    frFilter === "lost" || frFilter === "resniped" || frFilter === "notresniped";
+  // the global list has no resnipes: it keeps the Lost scope, not the refinement
+  const globalFilter = lostScope ? "lost" : frFilter;
   const [ctx, setCtx] = useState<{ x: number; y: number; row: CtxMapInfo } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const onCtx: OnMapContext = (e, row) => {
@@ -349,8 +354,8 @@ export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
                 className={src === "global" ? "active" : ""}
                 onClick={() => {
                   setSrc("global");
-                  // "resniped" only exists on the country side
-                  setFrFilter((f) => (f === "resniped" ? "" : f));
+                  // the resnipe refinement only exists on the country side
+                  if (lostScope) setFrFilter("lost");
                 }}
               >
                 Global tops
@@ -363,30 +368,39 @@ export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
               <button className={frFilter === "gained" ? "active" : ""} onClick={() => setFrFilter("gained")}>
                 Gained
               </button>
-              <button className={frFilter === "lost" ? "active" : ""} onClick={() => setFrFilter("lost")}>
+              <button className={lostScope ? "active" : ""} onClick={() => setFrFilter("lost")}>
                 Lost
               </button>
-              {src === "country" && (
-                <button
-                  className={frFilter === "resniped" ? "active" : ""}
-                  onClick={() => setFrFilter("resniped")}
-                  title="Lost #1s you took back"
-                >
-                  Resniped
-                </button>
-              )}
             </div>
+            {src === "country" && (
+              // Same cycling chip as the Maps tab's country #1 filter: off,
+              // on, then the SAME label struck through in red for "not", so
+              // it never changes width. It refines Lost, so it selects it.
+              <button
+                className={`chip${frFilter === "resniped" ? " on" : ""}${
+                  frFilter === "notresniped" ? " chip-not" : ""
+                }`}
+                title="Cycle: every loss, losses you took back, losses not taken back yet"
+                onClick={() =>
+                  setFrFilter(
+                    frFilter === "resniped"
+                      ? "notresniped"
+                      : frFilter === "notresniped"
+                        ? "lost"
+                        : "resniped"
+                  )
+                }
+              >
+                Resniped
+              </button>
+            )}
           </div>
             <EventsHeader by={src === "country" ? "Sniped by" : "Rank"} />
           </div>
           {src === "country" ? (
             <CountryList filter={frFilter} onCtx={onCtx} ruleset={ruleset} />
           ) : (
-            <GlobalList
-              filter={frFilter === "resniped" ? "" : frFilter}
-              onCtx={onCtx}
-              ruleset={ruleset}
-            />
+            <GlobalList filter={globalFilter} onCtx={onCtx} ruleset={ruleset} />
           )}
         </div>
       </div>

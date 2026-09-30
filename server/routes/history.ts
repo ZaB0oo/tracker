@@ -103,43 +103,43 @@ historyRouter.get("/clears", (req, res) => {
   res.json({ rows, total });
 });
 
+/** the "gained" events recorded after loss `e` on the same map (ids are
+ * insertion order): each loss pairs with its own regain, so a map lost and
+ * retaken twice shows two resnipes, and a loss without one is still open */
+const LATER_GAIN = `FROM country_events g
+  WHERE g.beatmap_id = e.beatmap_id AND g.ruleset = e.ruleset
+    AND g.event = 'gained' AND g.id > e.id`;
+
 /**
  * GET /api/country-history, history of country #1s gained/lost.
- * Params: event=gained|lost|resniped (optional), offset, limit.
- * resniped: the losses that were taken back (a "gained" recorded later on
- * the same map), the same rule as the resniped_at column below.
+ * Params: event (optional), offset, limit. event: gained | lost |
+ * resniped (losses taken back) | notresniped (losses not taken back yet).
+ * resniped + notresniped = lost, by construction (LATER_GAIN either way).
  */
+const COUNTRY_EVENT_WHERE: Record<string, string> = {
+  gained: " AND e.event = 'gained'",
+  lost: " AND e.event = 'lost'",
+  resniped: ` AND e.event = 'lost' AND EXISTS (SELECT 1 ${LATER_GAIN})`,
+  notresniped: ` AND e.event = 'lost' AND NOT EXISTS (SELECT 1 ${LATER_GAIN})`,
+};
+
 historyRouter.get("/country-history", (req, res) => {
   const db = getDb();
   const q = req.query as Record<string, string | undefined>;
   const R = parseRulesetParam(q.ruleset);
-  const ev =
-    q.event === "gained" || q.event === "lost" || q.event === "resniped" ? q.event : null;
-  const where =
-    `WHERE e.ruleset = ${R}` +
-    (ev === "resniped"
-      ? ` AND e.event = 'lost' AND EXISTS (
-           SELECT 1 FROM country_events g
-           WHERE g.beatmap_id = e.beatmap_id AND g.ruleset = e.ruleset
-             AND g.event = 'gained' AND g.id > e.id)`
-      : ev
-        ? " AND e.event = ?"
-        : "");
-  const evParams = ev && ev !== "resniped" ? [ev] : [];
+  // hasOwn: an unknown value (or "constructor") falls back to every event
+  const evWhere =
+    q.event && Object.hasOwn(COUNTRY_EVENT_WHERE, q.event) ? COUNTRY_EVENT_WHERE[q.event] : "";
+  const where = `WHERE e.ruleset = ${R}${evWhere}`;
   const { limit, offset } = paging(q);
 
   const rows = db
     .prepare(
       `SELECT e.id, e.event, e.at, e.score_at, e.by_user_id, e.by_username,
         e.beatmap_id, b.version, b.star_rating, st.artist, st.title,
-        -- a loss taken back later: the first "gained" recorded after it on
-        -- the same map (ids are insertion order), dated by the score that
-        -- retook the #1. Each loss pairs with its own regain, so a map lost
-        -- and retaken twice shows two resnipes.
+        -- a loss taken back later, dated by the score that retook the #1
         CASE WHEN e.event = 'lost' THEN (
-          SELECT COALESCE(g.score_at, g.at) FROM country_events g
-          WHERE g.beatmap_id = e.beatmap_id AND g.ruleset = e.ruleset
-            AND g.event = 'gained' AND g.id > e.id
+          SELECT COALESCE(g.score_at, g.at) ${LATER_GAIN}
           ORDER BY g.id LIMIT 1) END AS resniped_at
        FROM country_events e
        JOIN beatmaps b ON b.id = e.beatmap_id
@@ -148,9 +148,9 @@ historyRouter.get("/country-history", (req, res) => {
        ORDER BY e.at DESC, e.id DESC
        LIMIT ? OFFSET ?`
     )
-    .all(...evParams, limit, offset);
+    .all(limit, offset);
   const total = (
-    db.prepare(`SELECT COUNT(*) c FROM country_events e ${where}`).get(...evParams) as {
+    db.prepare(`SELECT COUNT(*) c FROM country_events e ${where}`).get() as {
       c: number;
     }
   ).c;
