@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACC_FLOOR,
+  MAX_EXTENT,
   makeInView,
   niceStep,
   scatterExtent,
@@ -30,15 +31,23 @@ describe("scatterExtent", () => {
     expect(scatterExtent([])).toBe(10);
   });
   it("keeps the full extent when the tail is proportionate", () => {
-    // bulk up to ~8 stars plus real ranked 13-14 star maps: all in scale
-    const srs = Array.from({ length: 1000 }, (_, i) => 1 + (i / 1000) * 7);
-    srs.push(13.2, 14.1);
-    expect(scatterExtent(srs)).toBe(14.5);
+    // bulk up to ~2.5 stars plus a few 4-5 star maps: all in scale
+    const srs = Array.from({ length: 1000 }, (_, i) => 1 + (i / 1000) * 1.5);
+    srs.push(4.2, 5.1);
+    expect(scatterExtent(srs)).toBe(5.5);
   });
   it("excludes only the out-of-scale aspire tail", () => {
+    const srs = Array.from({ length: 1000 }, (_, i) => 1 + (i / 1000) * 1.5);
+    srs.push(4.2, 950); // one aspire map must not stretch the axis
+    expect(scatterExtent(srs)).toBe(4.5);
+  });
+  it("caps the axis at 10 stars, harder maps pile on the edge", () => {
+    // bulk up to ~8 stars plus ranked 13-24 star outliers, all "in scale"
+    // by the 3x rule: the cap still stops the axis at 10
     const srs = Array.from({ length: 1000 }, (_, i) => 1 + (i / 1000) * 7);
-    srs.push(13.2, 950); // one aspire map must not stretch the axis
-    expect(scatterExtent(srs)).toBe(13.5);
+    srs.push(13.2, 14.1, 23.9);
+    expect(scatterExtent(srs)).toBe(MAX_EXTENT);
+    expect(MAX_EXTENT).toBe(10);
   });
   it("rounds up to the half star with a floor of 1", () => {
     expect(scatterExtent([0.3, 0.4])).toBe(1);

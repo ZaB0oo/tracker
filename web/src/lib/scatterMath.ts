@@ -27,16 +27,19 @@ export const niceStep = (span: number, target: number, min: number): number => {
   return Math.max(min, pow * 10);
 };
 
+/** the axis never goes past this: harder maps pile on the right edge */
+export const MAX_EXTENT = 10;
+
 /**
  * Full x-axis extent for a set of star ratings: the highest map still
  * PROPORTIONATE to the bulk (within 3x the 99.5th percentile), rounded up
- * to the half star. Only the out-of-scale tail (aspire maps in the
- * hundreds of stars) is excluded and piles on the edge, so the All pool
- * keeps the same axis as Ranked instead of collapsing to the percentile
- * the moment one aspire map enters the cloud.
+ * to the half star, capped at MAX_EXTENT. The out-of-scale tail (aspire
+ * maps) and everything past 10 stars pile on the edge: a handful of
+ * 12-24 star outliers used to stretch the axis and squash the whole cloud
+ * into its left half.
  */
 export function scatterExtent(srs: number[]): number {
-  if (srs.length === 0) return 10;
+  if (srs.length === 0) return MAX_EXTENT;
   const sorted = [...srs].sort((a, b) => a - b);
   const cap = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.995))];
   let lim = cap;
@@ -46,7 +49,7 @@ export function scatterExtent(srs: number[]): number {
       break;
     }
   }
-  return Math.max(1, Math.ceil(lim * 2) / 2);
+  return Math.min(MAX_EXTENT, Math.max(1, Math.ceil(lim * 2) / 2));
 }
 
 /**

@@ -79,10 +79,10 @@ export const AccScatterPanel = memo(function AccScatterPanel({
   // key of a point in the current colour mode (grade 0-7, or 0/1 for FC)
   const keyOf = (p: ScatterPoint) => (mode === "grades" ? p[4] : p[3] <= 1 ? 0 : 1);
   const isHidden = (p: ScatterPoint) => hidden.has(keyOf(p));
-  // Full extent by default: the hardest ranked maps (13-14★) deserve their
-  // place on the axis instead of piling on the right edge; only the
-  // out-of-scale aspire tail is excluded and piles there. The math lives in
-  // lib/scatterMath (unit tested), see scatterExtent for the details.
+  // Full extent by default, capped at 10★: maps past that pile on the right
+  // edge (a few 12-24★ outliers used to squash the cloud into its left
+  // half). The math lives in lib/scatterMath (unit tested), see
+  // scatterExtent for the details.
   const xMax = useMemo(() => scatterExtent(pts.map((p) => p[1])), [pts]);
   // the visible domain: the zoom rectangle, or the full extent
   const dx0 = zoom?.x0 ?? 0;
