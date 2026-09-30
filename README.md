@@ -111,7 +111,7 @@ Connect your osu! account from the sync bar (**supporter required**, country lea
 
 - sweeps the country leaderboard of every played map (1 request/map, resumable).
 - re-checks each new score immediately after you set it.
-- re-checks held #1s periodically (default every 48 h, "Re-check #1 country (h)" in settings) to detect snipes, and logs gained/lost events with the sniper's name.
+- re-checks held #1s periodically (default every 7 days, "Re-check #1 country (h)" in settings) to detect snipes, and logs gained/lost events with the sniper's name.
 
 The country is whatever your osu! profile says.
 
@@ -121,7 +121,7 @@ Start it from the sync menu, where one button toggles start and pause. The app t
 
 - sweeps every played map for your exact global leaderboard position (1 request/map, resumable, low priority, deferred while the score import runs; works without a connected account).
 - checks the position of **every new best immediately**.
-- re-checks held top-100 positions periodically (default every 48 h, "Re-check global tops (h)" in settings) to catch overtakes.
+- re-checks held top-100 positions periodically (default every 7 days, "Re-check global tops (h)" in settings) to catch overtakes.
 
 Positions are exact whatever their value (#4523 included); only the periodic re-checks are limited to held top-100s. To refresh everything else on demand, use "Re-check all global tops" in the Maintenance menu (re-queues every played map, resumable). Counters (top 1/8/15/25/50/100) appear on the dashboard once the sweep has run.
 

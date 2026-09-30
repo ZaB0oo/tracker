@@ -984,12 +984,21 @@ function getPollMs(): number {
   return (Number.isFinite(v) && v >= 10 ? v : config.pollIntervalSeconds) * 1000;
 }
 
+/**
+ * Default age (hours) before a held country #1 / held global top-100 is
+ * re-checked: 7 days. The re-checks are ~90 % of the app's API traffic (one
+ * leaderboard request per held map per cycle, tens of thousands of maps for
+ * a completionist), and osu! counts the TOTAL number of requests, not the
+ * rate. At 48 h that was ~25k requests a day per install. Own new bests are
+ * still checked immediately; only snipes by others wait up to the delay.
+ * Configurable per install in the settings.
+ */
+const DEFAULT_RECHECK_HOURS = 7 * 24;
+
 /** Delay (hours) before re-checking a held country #1, configurable in the UI. */
 export function getCountryRecheckHours(): number {
   const v = Number(getState("country_recheck_hours"));
-  // 48h default: with 20k+ #1s a 24h cycle would spend hours/day just
-  // re-checking, competing with polling and new-map catch-up.
-  return Number.isFinite(v) && v >= 1 ? Math.round(v) : 48;
+  return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
 }
 
 // API backoffs surfaced in the sync bar: during a Cloudflare block (error
@@ -1897,7 +1906,7 @@ function scheduleGlobalConfirm(beatmapId: number, ruleset = 0): void {
 /** Delay (hours) before re-checking a held top-100 position. */
 export function getGlobalRecheckHours(): number {
   const v = Number(getState("global_recheck_hours"));
-  return Number.isFinite(v) && v >= 1 ? Math.round(v) : 48;
+  return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
 }
 
 /**
