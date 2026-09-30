@@ -133,7 +133,7 @@ function CountryList({
   onCtx,
   ruleset,
 }: {
-  filter: "" | "gained" | "lost";
+  filter: "" | "gained" | "lost" | "resniped";
   onCtx: OnMapContext;
   ruleset: number;
 }) {
@@ -317,7 +317,7 @@ function GlobalList({
 export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
   const country = useCountryCode();
   const [src, setSrc] = useState<"country" | "global">("country");
-  const [frFilter, setFrFilter] = useState<"" | "gained" | "lost">("");
+  const [frFilter, setFrFilter] = useState<"" | "gained" | "lost" | "resniped">("");
   const [ctx, setCtx] = useState<{ x: number; y: number; row: CtxMapInfo } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const onCtx: OnMapContext = (e, row) => {
@@ -347,7 +347,11 @@ export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
               </button>
               <button
                 className={src === "global" ? "active" : ""}
-                onClick={() => setSrc("global")}
+                onClick={() => {
+                  setSrc("global");
+                  // "resniped" only exists on the country side
+                  setFrFilter((f) => (f === "resniped" ? "" : f));
+                }}
               >
                 Global tops
               </button>
@@ -362,6 +366,15 @@ export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
               <button className={frFilter === "lost" ? "active" : ""} onClick={() => setFrFilter("lost")}>
                 Lost
               </button>
+              {src === "country" && (
+                <button
+                  className={frFilter === "resniped" ? "active" : ""}
+                  onClick={() => setFrFilter("resniped")}
+                  title="Lost #1s you took back"
+                >
+                  Resniped
+                </button>
+              )}
             </div>
           </div>
             <EventsHeader by={src === "country" ? "Sniped by" : "Rank"} />
@@ -369,7 +382,11 @@ export function HistoryView({ ruleset = 0 }: { ruleset?: number }) {
           {src === "country" ? (
             <CountryList filter={frFilter} onCtx={onCtx} ruleset={ruleset} />
           ) : (
-            <GlobalList filter={frFilter} onCtx={onCtx} ruleset={ruleset} />
+            <GlobalList
+              filter={frFilter === "resniped" ? "" : frFilter}
+              onCtx={onCtx}
+              ruleset={ruleset}
+            />
           )}
         </div>
       </div>

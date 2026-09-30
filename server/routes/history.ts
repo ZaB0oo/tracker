@@ -105,15 +105,27 @@ historyRouter.get("/clears", (req, res) => {
 
 /**
  * GET /api/country-history, history of country #1s gained/lost.
- * Params: event=gained|lost (optional), offset, limit.
+ * Params: event=gained|lost|resniped (optional), offset, limit.
+ * resniped: the losses that were taken back (a "gained" recorded later on
+ * the same map), the same rule as the resniped_at column below.
  */
 historyRouter.get("/country-history", (req, res) => {
   const db = getDb();
   const q = req.query as Record<string, string | undefined>;
   const R = parseRulesetParam(q.ruleset);
-  const ev = q.event === "gained" || q.event === "lost" ? q.event : null;
-  const where = `WHERE e.ruleset = ${R}` + (ev ? " AND e.event = ?" : "");
-  const evParams = ev ? [ev] : [];
+  const ev =
+    q.event === "gained" || q.event === "lost" || q.event === "resniped" ? q.event : null;
+  const where =
+    `WHERE e.ruleset = ${R}` +
+    (ev === "resniped"
+      ? ` AND e.event = 'lost' AND EXISTS (
+           SELECT 1 FROM country_events g
+           WHERE g.beatmap_id = e.beatmap_id AND g.ruleset = e.ruleset
+             AND g.event = 'gained' AND g.id > e.id)`
+      : ev
+        ? " AND e.event = ?"
+        : "");
+  const evParams = ev && ev !== "resniped" ? [ev] : [];
   const { limit, offset } = paging(q);
 
   const rows = db

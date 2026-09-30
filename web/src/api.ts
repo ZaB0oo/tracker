@@ -819,7 +819,7 @@ export interface CountryEvent {
 export async function fetchCountryHistory(
   offset: number,
   limit: number,
-  event?: "gained" | "lost",
+  event?: "gained" | "lost" | "resniped",
   ruleset = 0
 ): Promise<{ rows: CountryEvent[]; total: number }> {
   const p = new URLSearchParams({
