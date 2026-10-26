@@ -2,28 +2,26 @@
 
 Local desktop app that keeps your best score on every ranked, approved and loved difficulty of osu!, in all four modes, converts included. It gives you a sortable and filterable maps table, a completion dashboard, custom counters with milestones and charts, country #1 and global tops tracking and an OBS overlay. New scores show up a couple of minutes after you set them.
 
-![Dashboard](docs/dashboard.png)
+![Dashboard overview](docs/dashboard.png)
 
 <details>
-<summary>More screenshots: the rest of the dashboard, maps table, map details, custom metrics, metric builder, history, OBS overlay</summary>
+<summary>More screenshots: sessions, completion breakdowns, charts, packs, maps table, map details, custom metrics, history</summary>
 
-![Completion by star rating, year, length and combo, a year back](docs/dashboard2.png)
+![Sessions: every sitting with its gains, a chart of the plays and the score list](docs/sessions.png)
 
-![Rate histogram and official packs](docs/dashboard3.png)
+![Completion by star rating, rank year, length, max combo, AR, OD, CS and HP, on a past day with the time machine](docs/dashboard2.png)
 
-![Predicted reachable score by star rating](docs/dashboard4.png)
+![Median score by star rating, and accuracy by difficulty](docs/dashboard4.png)
+
+![Official beatmap packs](docs/dashboard3.png)
 
 ![Maps table](docs/maps.png)
 
-![Map details](docs/map.png)
+![Map details: every score you set on the map](docs/map.png)
 
 ![Custom metrics](docs/metrics.png)
 
-![Metric builder](docs/metric-builder.png)
-
-![History](docs/history.png)
-
-![OBS overlay](docs/overlay.png)
+![History: clears, country #1 events and the Resniped chip](docs/history.png)
 
 </details>
 
@@ -49,17 +47,17 @@ converts you played.
 
 - **Maps table**: your best on every difficulty in the game. Sorting and filters run in SQL (grade, FC state, star rating, AR/OD/CS/HP, length, ranked and played dates, mods, score, global rank, free text), with presets and virtualised rows. Right-click a row to open the map details: every score you set on it in a sortable table, with the rate and the mod multiplier.
 - **Realistic missing score**: a skill curve built from your own bests (median per 0.1★, isotonic regression) predicts what *you* can score on a map, instead of its theoretical max.
-- **Custom metrics**: your own counters, like "FCs with HD on 4★+ maps from 2015" or "global top 8s in 6★+". Each one has its own scope (the mode's own maps or its converts, mania key counts, ranked/approved/loved) and its own conditions, checked against each map's best score, the same rule leaderboards use. You get a progress bar, completion per bucket in the dimension you pick (star rating, year, length, combo, AR/OD/CS/HP), milestone dates and an evolution chart. Clears, Full combos and Ranked score come built in.
-- **Country #1 tracking**: which of your scores are #1 on your country's leaderboard, gained/lost history with sniper names, automatic re-checks. (Requires osu!supporter + connecting your account.)
+- **Custom metrics**: your own counters, like "FCs with HD on 4★+ maps from 2015" or "global top 8s in 6★+". Each one has its own scope (the mode's own maps or its converts, mania key counts, ranked/approved/loved) and its own conditions, checked against each map's best score, the same rule leaderboards use. You get a progress bar, completion per bucket in the dimension you pick (star rating, year, length, combo, AR/OD/CS/HP), milestone dates, an optional final goal and an evolution chart. A metric can also count down the maps still to fix (mods to replace, non-FC S ranks...): its progress is measured against the longest that list has ever been, not against every map in the game. Clears, Full combos and Ranked score come built in.
+- **Country #1 tracking**: which of your scores are #1 on your country's leaderboard, gained/lost history with sniper names, the losses you took back marked as resniped, automatic re-checks. (Requires osu!supporter + connecting your account.)
 - **Global tops tracking**: your exact position on every played map's global leaderboard, with top 1/8/15/25/50/100 counters on the dashboard, a sortable column, a range filter and a metric condition. The sweep is resumable, every new best is checked right away, and held top 100s are re-checked periodically.
-- **Discord notifications**: an optional webhook posts your new bests as embeds with the modded star rating, rate-adjusted map stats, hit counts, pp, cover art, your global rank when it is top 100, and the name of the player you sniped.
-- **Dashboard**: completion by status/star rating/year, grade and FC distributions, skill curve, score sums (lazer / classic / optional [witherscore](https://github.com/ppy/osu/discussions/38224)).
-- **History**: full clear log and country #1 event log.
+- **Discord notifications**: up to five webhooks, each choosing what it receives: new bests (modded star rating, rate-adjusted map stats, hit counts, pp, cover art, your global rank when it is top 100, the player you sniped), metric milestones, lost country #1s and lost global tops.
+- **Dashboard**: completion by status/star rating/year, grade and FC distributions, skill curve, accuracy by difficulty (zoomable, up to 10★), score sums (lazer / classic / optional [witherscore](https://github.com/ppy/osu/discussions/38224)).
+- **History**: full clear log, country #1 events (filter the losses you took back or the ones still open) and global top tier changes.
 - **Collection export**: turn any filter, a metric's missing maps included, into an osu! collection. Download the `.db`, or send it straight to osu!lazer in one click with [LazerCollectionImporter](https://github.com/ZaB0oo/LazerCollectionImporter) and `LAZER_IMPORTER_PATH`.
 - **Heatmap and streaks**: a clears-per-day calendar with your current and record streaks. Click a day to see what you gained (clears, FCs, ranked score, grade changes) and the maps you played.
 - **Time machine**: a slider that replays your account on any past day (clears, FCs, ranked score, country #1s), instantly and per mode.
 - **Stream overlay**: browser source for OBS with live session gains.
-- **Polite syncing**: 60 req/min max against the osu! API, resumable score import, daily catch-up of newly ranked/loved maps.
+- **Polite syncing**: 60 req/min max against the osu! API (50 by default), resumable score import, daily catch-up of newly ranked/loved maps, held leaderboard positions re-checked weekly.
 
 ## Installation
 
@@ -112,6 +110,7 @@ Connect your osu! account from the sync bar (**supporter required**, country lea
 - sweeps the country leaderboard of every played map (1 request/map, resumable).
 - re-checks each new score immediately after you set it.
 - re-checks held #1s periodically (default every 7 days, "Re-check #1 country (h)" in settings) to detect snipes, and logs gained/lost events with the sniper's name.
+- marks each lost #1 you later took back as resniped in the history, where a chip filters the losses taken back or the ones still open.
 
 The country is whatever your osu! profile says.
 
@@ -127,22 +126,25 @@ Positions are exact whatever their value (#4523 included); only the periodic re-
 
 ## Discord notifications
 
-Add up to five channel **webhook URLs** in Settings, each with its own switches (new bests, milestones, country #1 lost, global top lost), and every new best gets posted as an embed: star rating with your mods, rate-adjusted BPM, length and map stats, hit counts, pp, mapset cover, your global rank when it is top 100, and the country #1 you took with the sniped player's name. First clears and improvements are batched per poll. A test button checks the setup. The URL stays in the local database, and sending never blocks the sync.
+Add up to five channel **webhook URLs** in Settings, each with its own switches (new bests, milestones, country #1 lost, global top lost), and every new best gets posted as an embed: star rating with your mods, rate-adjusted BPM, length and map stats, hit counts, pp, mapset cover, your global rank when it is top 100, and the country #1 you took with the sniped player's name. First clears and improvements are batched per poll. Lost country #1s and lost global tops get their own post with the map cover. A test button checks the setup. The URL stays in the local database, and sending never blocks the sync.
 
 ## Rate limiting (osu!api terms of use)
 
-One global queue, 60 req/min at most, smoothed to one request per second. Polling comes before the score import, and 429 or 5xx answers back off exponentially (honoring `Retry-After`).
+One global queue, 60 req/min at most (50 by default), evenly spaced. Polling comes before the score import, and 429 or 5xx answers back off exponentially (honoring `Retry-After`).
 
-The score import runs on that same budget: roughly 150k maps at one request each, so about 42 h per mode. There is no shortcut. The API only gives your score on one beatmap at a time (`beatmaps/{id}/scores/users/{user}`), `users/{id}/scores/{type}` returns top-N lists, and the global `scores` feed cannot be filtered by user or beatmap and refuses old cursors. Scraping is not an option.
+osu! counts the total number of requests, not just the rate, so the app keeps that total down: leaderboard sweeps are spaced further apart, and held positions are re-checked every 7 days by default instead of every couple of days. Lowering those delays in the settings multiplies the traffic.
+
+The score import runs on that same budget: roughly 150k maps at one request each, so about two days per mode. There is no shortcut. The API only gives your score on one beatmap at a time (`beatmaps/{id}/scores/users/{user}`), `users/{id}/scores/{type}` returns top-N lists, and the global `scores` feed cannot be filtered by user or beatmap and refuses old cursors. Scraping is not an option.
 
 ## Score model: what is stored and why
 
 Every score is stored with **both systems** (modern `x-api-version` header):
 
 - `total_score`: lazer standardised (~1M × mod multiplier + bonus).
-- `classic_total_score`: lazer's "classic" display. Classic is a **monotone** transform of standardised on a given map, so best classic = best standardised (one best pointer for both).
+- `classic_total_score`: lazer's "classic" display.
+- The **best** on a map is the passed score with the highest standardised total (ties: the lowest score id). Classic follows the same order on a given map, except old Strict Tracking plays inflated by a since-fixed osu! bug, which is why the comparison is made on standardised.
 - UI toggle "Classic / Standardised" (classic by default).
-- Mod multipliers were rebalanced in **June 2026** and **every score recomputed server-side by osu!**, stable imports included: values returned by the API are already up to date. We never recompute a multiplier ourselves. Raw API payloads are kept (`raw`); `POST /api/sync/recompute` recomputes bests/FC states after a local logic change. **pp values are never recomputed locally**: they come from the API. After a pp rework, re-import every score to pick up the new values.
+- Mod multipliers were rebalanced in **June 2026** and **every score recomputed server-side by osu!**, stable imports included: values returned by the API are already up to date. We never recompute a multiplier ourselves. Raw API payloads are kept (`raw`); `POST /api/sync/recompute` recomputes bests/FC states after a local logic change. **pp values come from the API**; scores on ranked maps that it leaves without one (unranked mod combinations) get a locally computed estimate, shown with a `~`. Loved maps give no pp and get none. After a pp rework, re-import every score to pick up the new values.
 
 ### FC states (FC column)
 
@@ -175,23 +177,32 @@ D → SSH, with **silvers** (SH/SSH = HD/FL) counted separately. The API returns
 ```
 server/
   config.ts            # .env, API constants
+  guards.ts            # the API has no login: refuses DNS rebinding and cross-site writes
   db/schema.sql        # beatmapsets, beatmaps, scores, beatmap_user, metrics, sync_state
   db/db.ts             # node:sqlite + migrations + transactions
   osu/rateLimiter.ts   # 60/min queue with 2 priorities + backoff (tested)
   osu/api.ts           # OAuth (client credentials + user auth code) + typed endpoints
-  osu/difficulty.ts    # star rating of the mods played, computed here (tested)
-  logic/score.ts       # FC states / grades / bests (tested)
+  osu/difficulty.ts    # star rating and pp of the mods played, computed here (tested)
+  osu/ppFill.ts        # background pp estimate for ranked scores the API leaves without one
+  osu/srFill.ts        # background star rating of every modded best
+  logic/rulesets.ts    # per-mode rules: hit results, FC, classic score, pools (tested)
+  logic/score.ts       # mods, FC states, playback rate (tested)
+  logic/modMultiplier.ts # mod multipliers learned from your own scores
   logic/scoreSql.ts    # shared SQL expressions + skill curve
-  logic/metrics.ts     # custom metric conditions compiled to SQL
+  logic/metrics.ts     # custom metric conditions compiled to SQL (tested)
   logic/metricEval.ts  # metric evaluation + versioned cache
+  logic/snapshot.ts    # time machine replay (tested)
   logic/repo.ts        # score upserts + best pointers
   sync/catalog.ts      # API catalog enumeration + enrichment
   sync/daemon.ts       # pipeline, resumable score import, polling, country/global sweeps
+  sync/dump*.ts        # catalog check against a data.ppy.sh dump
+  sync/packs.ts        # official beatmap packs
   notify/discord.ts    # webhook notifications (rich embeds, queue, retry)
   routes.ts            # router aggregator
   routes/*.ts          # one module per domain (table, stats, metrics, sync…)
 web/                   # React + Vite + TanStack Query/Virtual
 desktop/               # Electron shell: tray, first-launch DB import, auto-update
+scripts/               # maintainer tools (seed list export)
 .github/workflows/     # release CI: installers built on every version tag
 ```
 
@@ -208,6 +219,7 @@ npm test    # rate limiter, FC logic, mods, metrics, search, SQL/JS twins
 - Legacy (ScoreV1) max score is not computed: it depends on map geometry, which would mean parsing `.osu` files.
 - Polling only sees the **last 24 hours** (limit of the `recent` endpoint) and ignores fails. If the app was off longer while you played, use "Poll now", and a full score re-import if needed.
 - Country leaderboards require **osu!supporter**; without a connected account, country #1 features stay dormant.
+- osu! has no push for new scores: they are found by polling. Your own new bests are checked right away, but a snipe by another player only shows at the next re-check of that map, up to 7 days later with the default delays.
 - The initial global tops sweep spends one request per played map on the shared 60 req/min budget, so it takes about a day on a full account; positions outside the held top-100s only refresh when you set a new best on the map or via "Re-check all global tops" in the Maintenance menu.
 - On osu!, the rating computed for your mods can sit slightly under the one the site shows: the difficulty calculator this uses has not caught up with the last star rating update yet. taiko, catch and mania match it. Only the displayed rating is concerned.
 - Star ratings for the rate-changing ramps (Wind Up, Wind Down, Adaptive Speed) stay the map's own: the rate moves during the play, and the difficulty calculator works on a fixed one. lazer shows them the same way.
