@@ -116,11 +116,6 @@ const playedOn = (iso: string): string => {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-/** grade hues, same as the badges and the scatter */
-const GRADE_TONES: Record<string, string> = {
-  D: "#f25c5c", C: "#f2984e", B: "#eec04c", A: "#88e05a",
-  S: "#40d1c0", SH: "#b3f0e8", X: "#ff66aa", XH: "#ffc2dd",
-};
 /** the game's accuracy circle spans 60%…100% around the full ring */
 const RING_FLOOR = 0.6;
 /** the outer zone ring, clockwise from the top: each coloured segment ends

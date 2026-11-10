@@ -120,7 +120,6 @@ function SessionDetail({
   });
   const grades = new Map<string, number>();
   for (const s of sc) grades.set(s.rank, (grades.get(s.rank) ?? 0) + 1);
-  const passes = sc.filter((s) => s.passed);
   // Gains, timeline semantics: everything follows the map's BEST state.
   // Grade and FC only move when the play BEATS the best ("beats" decided on
   // the standardised score: present on every score, and classic is monotone

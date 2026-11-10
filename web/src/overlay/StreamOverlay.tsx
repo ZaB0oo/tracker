@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { fetchOverlayMetrics, fetchOverlayStats, type OverlayStats } from "../api/overlay";
-import { fetchSyncStatus } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
 import { fmtCompact, fmtNum } from "../lib/format";
 import { GRADE_ORDER, type PoolMode } from "../types";
@@ -37,11 +36,6 @@ export function StreamOverlay() {
   const { data } = useQuery({
     queryKey: ["overlay"],
     queryFn: () => fetchOverlayStats(OVERLAY_RULESET, OVERLAY_POOL, OVERLAY_KEYS),
-    refetchInterval: 5000,
-  });
-  const { data: sync } = useQuery({
-    queryKey: ["sync"],
-    queryFn: fetchSyncStatus,
     refetchInterval: 5000,
   });
   const { data: metrics } = useQuery({
