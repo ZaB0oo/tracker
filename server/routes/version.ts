@@ -20,7 +20,7 @@ function readVersion(): string {
   }
   return "0.0.0";
 }
-export const APP_VERSION = readVersion();
+const APP_VERSION = readVersion();
 
 const REPO = "ZaB0oo/tracker";
 const CHECK_TTL_MS = 24 * 3600 * 1000;

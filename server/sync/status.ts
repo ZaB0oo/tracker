@@ -1,7 +1,12 @@
+/**
+ * What the sync is doing right now: the status shown in the sync bar, the
+ * activity feed, the error list and the "is X running" flags. Every background
+ * task writes here; nothing here knows about the tasks.
+ */
 import { getDb, getState } from "../db/db.js";
 import { getCurrentRpm, limiter } from "../osu/api.js";
 
-export type Phase =
+type Phase =
   | "idle"
   | "catalog"
   | "enrich"
@@ -30,7 +35,7 @@ export interface DaemonStatus {
   activity: ActivityEntry[];
 }
 
-export const statusData: DaemonStatus = {
+const statusData: DaemonStatus = {
   phase: "idle",
   message: "",
   messageAt: null,
@@ -45,39 +50,6 @@ export const statusData: DaemonStatus = {
   activity: [],
 };
 
-// Activity feed for the UI (scrollable area of the syncbar + dedicated
-// window): latest actions of the background tasks. No throttle: at the API
-// rate limit pace (~1 map/s max), the rate stays readable. Circular buffer.
-const ACTIVITY_MAX = 300;
-
-export function logActivity(source: string, text: string | (() => string)): void {
-  statusData.activity = [
-    ...statusData.activity.slice(-(ACTIVITY_MAX - 1)),
-    {
-      at: new Date().toISOString(),
-      source,
-      text: typeof text === "function" ? text() : text,
-    },
-  ];
-}
-
-/** "Artist - Title [Diff]" for the activity feed. */
-// prepared once: this runs for every backfilled/swept/polled map, one SQL
-// parse per API call adds up over hours-long passes
-let mapLabelStmt: ReturnType<DatabaseLike["prepare"]> | null = null;
-
-type DatabaseLike = ReturnType<typeof getDb>;
-
-export function mapLabel(beatmapId: number): string {
-  mapLabelStmt ??= getDb().prepare(
-    `SELECT st.artist || ' - ' || st.title || ' [' || b.version || ']' AS label
-     FROM beatmaps b JOIN beatmapsets st ON st.id = b.beatmapset_id
-     WHERE b.id = ?`
-  );
-  const r = mapLabelStmt.get(beatmapId) as { label: string } | undefined;
-  return r?.label ?? `map ${beatmapId}`;
-}
-
 // Every write to `status.message` is timestamped automatically: the UI can
 // hide stale messages.
 export const status = new Proxy(statusData, {
@@ -87,11 +59,6 @@ export const status = new Proxy(statusData, {
     return true;
   },
 }) as DaemonStatus;
-
-/** Persistent per-mode backfill pause: those passes are skipped. */
-export function isBackfillModePaused(r: number): boolean {
-  return getState(`backfill_paused_m${r}`) === "1";
-}
 
 /**
  * Background tasks running right now. Each flag is set by the task it names;
@@ -113,8 +80,28 @@ export const backfillPass: { label: string; ruleset: number | null } = {
   ruleset: null,
 };
 
-export function clearSyncErrors(): void {
-  status.errors = [];
+/** Manual repair of mega-collabs (>100 diffs) + backfill of the new ones. */
+// Busy labels for the sync bar during manual maintenance. A Set, not one
+// slot: two overlapping actions must not clear each other's label.
+export const maintenanceTasks = new Set<string>();
+
+/** Modes whose enumeration is waiting for the running one (sync-bar visibility). */
+export const queuedEnumModes = new Set<number>();
+
+// Activity feed for the UI (scrollable area of the syncbar + dedicated
+// window): latest actions of the background tasks. No throttle: at the API
+// rate limit pace (~1 map/s max), the rate stays readable. Circular buffer.
+const ACTIVITY_MAX = 300;
+
+export function logActivity(source: string, text: string | (() => string)): void {
+  statusData.activity = [
+    ...statusData.activity.slice(-(ACTIVITY_MAX - 1)),
+    {
+      at: new Date().toISOString(),
+      source,
+      text: typeof text === "function" ? text() : text,
+    },
+  ];
 }
 
 export function logError(e: unknown, ctx?: string) {
@@ -122,6 +109,36 @@ export function logError(e: unknown, ctx?: string) {
   const msg = ctx ? `[${ctx}] ${raw}` : raw;
   status.errors = [...status.errors.slice(-9), `${new Date().toISOString()} ${msg}`];
   console.error("[sync]", msg);
+}
+
+export function clearSyncErrors(): void {
+  status.errors = [];
+}
+
+/** "Artist - Title [Diff]" for the activity feed. */
+// prepared once: this runs for every backfilled/swept/polled map, one SQL
+// parse per API call adds up over hours-long passes
+let mapLabelStmt: ReturnType<DatabaseLike["prepare"]> | null = null;
+
+type DatabaseLike = ReturnType<typeof getDb>;
+
+export function mapLabel(beatmapId: number): string {
+  mapLabelStmt ??= getDb().prepare(
+    `SELECT st.artist || ' - ' || st.title || ' [' || b.version || ']' AS label
+     FROM beatmaps b JOIN beatmapsets st ON st.id = b.beatmapset_id
+     WHERE b.id = ?`
+  );
+  const r = mapLabelStmt.get(beatmapId) as { label: string } | undefined;
+  return r?.label ?? `map ${beatmapId}`;
+}
+
+/** Persistent per-mode backfill pause: those passes are skipped. */
+export function isBackfillModePaused(r: number): boolean {
+  return getState(`backfill_paused_m${r}`) === "1";
+}
+
+export function isGlobalTrackingEnabled(): boolean {
+  return getState("global_tracking") === "1";
 }
 
 // API backoffs surfaced in the sync bar: during a Cloudflare block (error
@@ -143,15 +160,3 @@ limiter.onBackoff = (ms, reason) => {
   status.message = `osu! API throttled (${short}): waiting ${wait}${slow}`;
   logActivity("api", status.message);
 };
-
-/** Modes whose enumeration is waiting for the running one (sync-bar visibility). */
-export const queuedEnumModes = new Set<number>();
-
-export function isGlobalTrackingEnabled(): boolean {
-  return getState("global_tracking") === "1";
-}
-
-/** Manual repair of mega-collabs (>100 diffs) + backfill of the new ones. */
-// Busy labels for the sync bar during manual maintenance. A Set, not one
-// slot: two overlapping actions must not clear each other's label.
-export const maintenanceTasks = new Set<string>();

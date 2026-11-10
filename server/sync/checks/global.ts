@@ -1,3 +1,8 @@
+/**
+ * Global position tracking: the user's rank on each map's global leaderboard,
+ * with an event whenever it crosses a tier (top 1/8/15/25/50/100).
+ * Pipeline described in shared.ts.
+ */
 import { config } from "../../config.js";
 import { getDb, getStartedRulesets, getState, sqlIn } from "../../db/db.js";
 import { rulesetDef } from "../../logic/rulesets.js";
@@ -5,73 +10,14 @@ import { bumpScoresVersion } from "../../logic/scoreSql.js";
 import { notifyGlobalTopLost, updateBestHonors } from "../../notify/discord.js";
 import { getUserBeatmapPosition } from "../../osu/api.js";
 import { logActivity, logError, mapLabel, running, status } from "../status.js";
-import { BELT_MAX, beltHit, beltHits, DEFAULT_RECHECK_HOURS, lbSweepGate } from "./shared.js";
-
-/** Global holes: any played best whose rank is UNKNOWN (null, stamped or
- * pending, whatever the history: a rank that fell to null, a check that
- * failed, a "no position" answer on a map where none was held), plus
- * pending checks on maps with a score under 2 days. A map that durably
- * answers "no position" is retried at worst once per tick, capped. */
-let globalLaneBusy = false;
-
-export async function runGlobalFastLane(fullHoles = true): Promise<void> {
-  if (globalLaneBusy || !config.hasCredentials) return;
-  globalLaneBusy = true;
-  try {
-  const modes = sqlIn(getStartedRulesets());
-  // `fullHoles` false (the half-hour timer): only the pending checks with a
-  // recent score, i.e. the play the user is waiting for. The stale unknown
-  // ranks stay on the 6 h tick: a map durably answering "no position"
-  // retried every 30 min was three wasted calls a pass, 48 passes a day.
-  const HOLES = fullHoles
-    ? `u.global_rank IS NULL
-           OR (u.global_checked_at IS NULL AND EXISTS (
-             SELECT 1 FROM scores s
-             WHERE s.beatmap_id = u.beatmap_id AND s.ruleset = u.ruleset
-               AND datetime(s.ended_at) >= datetime('now', '-2 days')))`
-    : `u.global_checked_at IS NULL AND EXISTS (
-             SELECT 1 FROM scores s
-             WHERE s.beatmap_id = u.beatmap_id AND s.ruleset = u.ruleset
-               AND datetime(s.ended_at) >= datetime('now', '-2 days'))`;
-  const rows = getDb()
-    .prepare(
-      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
-       JOIN beatmaps b ON b.id = u.beatmap_id
-       WHERE u.played = 1 AND u.best_lazer_score_id IS NOT NULL
-         AND u.ruleset IN (${modes})
-         AND (b.ruleset = u.ruleset OR b.ruleset = 0)
-         AND b.status IN (1, 2, 4)
-         AND (${HOLES})
-       LIMIT 100`
-    )
-    .all() as { id: number; r: number }[];
-  for (const { id, r } of rows) {
-    try {
-      await lbSweepGate();
-      const pos = await getUserBeatmapPosition(
-        id,
-        config.osuUserId,
-        "high",
-        rulesetDef(r).apiName
-      );
-      applyGlobalCheck(id, pos, true, r);
-      logActivity(
-        "global tops",
-        () =>
-          `${mapLabel(id)} · fast-lane check: ${pos != null ? `#${pos}` : "outside top 100"}`
-      );
-    } catch (e) {
-      logError(e, `fast-lane global check map ${id}`);
-    }
-  }
-  } finally {
-    globalLaneBusy = false;
-  }
-}
-
-// ---------- Global leaderboard sweep: my top 1/8/15/25/50/100 positions ----------
-
-let globalWanted = false;
+import {
+  BELT_MAX,
+  beltHit,
+  beltHits,
+  DEFAULT_RECHECK_HOURS,
+  lbSweepGate,
+  requeueChecksStampedNearScore,
+} from "./shared.js";
 
 const GLOBAL_TIERS = [1, 8, 15, 25, 50, 100];
 
@@ -166,34 +112,90 @@ export function applyGlobalCheck(
   updateBestHonors(beatmapId, ruleset);
 }
 
-/**
- * Deferred confirmation after a new best: like the country leaderboard, the
- * global one can lag behind a fresh submit, the immediate check may return
- * the OLD position (or none) and, when it lands outside the top 100, nothing
- * would ever re-check it. One re-check a few minutes later catches it.
- */
-const GLOBAL_CONFIRM_DELAY_MS = 3 * 60_000;
-
-export function scheduleGlobalConfirm(beatmapId: number, ruleset = 0): void {
-  const t = setTimeout(() => {
-    if (!config.hasCredentials) return;
-    getUserBeatmapPosition(
-      beatmapId,
-      config.osuUserId,
-      "high",
-      rulesetDef(ruleset).apiName
-    )
-      .then((pos) => applyGlobalCheck(beatmapId, pos, true, ruleset))
-      .catch((e) => logError(e, `deferred global check map ${beatmapId}`));
-  }, GLOBAL_CONFIRM_DELAY_MS);
-  t.unref(); // never keeps the process alive
-}
-
 /** Delay (hours) before re-checking a held top-100 position. */
 export function getGlobalRecheckHours(): number {
   const v = Number(getState("global_recheck_hours"));
   return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
 }
+
+/** REQUEUE step: held top-100 positions older than the configured delay, and checks made too soon after a score. */
+export function requeueGlobalChecks(): void {
+  getDb()
+    .prepare(
+      `UPDATE beatmap_user SET global_checked_at = NULL
+       WHERE ruleset IN (${sqlIn(getStartedRulesets())})
+         AND global_rank IS NOT NULL AND global_rank <= 100
+         AND global_checked_at < datetime('now', '-' || ? || ' hours')`
+    )
+    .run(getGlobalRecheckHours());
+  requeueChecksStampedNearScore("global_checked_at");
+}
+
+/** Global holes: any played best whose rank is UNKNOWN (null, stamped or
+ * pending, whatever the history: a rank that fell to null, a check that
+ * failed, a "no position" answer on a map where none was held), plus
+ * pending checks on maps with a score under 2 days. A map that durably
+ * answers "no position" is retried at worst once per tick, capped. */
+let globalLaneBusy = false;
+
+export async function runGlobalFastLane(fullHoles = true): Promise<void> {
+  if (globalLaneBusy || !config.hasCredentials) return;
+  globalLaneBusy = true;
+  try {
+  const modes = sqlIn(getStartedRulesets());
+  // `fullHoles` false (the half-hour timer): only the pending checks with a
+  // recent score, i.e. the play the user is waiting for. The stale unknown
+  // ranks stay on the 6 h tick: a map durably answering "no position"
+  // retried every 30 min was three wasted calls a pass, 48 passes a day.
+  const HOLES = fullHoles
+    ? `u.global_rank IS NULL
+           OR (u.global_checked_at IS NULL AND EXISTS (
+             SELECT 1 FROM scores s
+             WHERE s.beatmap_id = u.beatmap_id AND s.ruleset = u.ruleset
+               AND datetime(s.ended_at) >= datetime('now', '-2 days')))`
+    : `u.global_checked_at IS NULL AND EXISTS (
+             SELECT 1 FROM scores s
+             WHERE s.beatmap_id = u.beatmap_id AND s.ruleset = u.ruleset
+               AND datetime(s.ended_at) >= datetime('now', '-2 days'))`;
+  const rows = getDb()
+    .prepare(
+      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
+       JOIN beatmaps b ON b.id = u.beatmap_id
+       WHERE u.played = 1 AND u.best_lazer_score_id IS NOT NULL
+         AND u.ruleset IN (${modes})
+         AND (b.ruleset = u.ruleset OR b.ruleset = 0)
+         AND b.status IN (1, 2, 4)
+         AND (${HOLES})
+       LIMIT 100`
+    )
+    .all() as { id: number; r: number }[];
+  for (const { id, r } of rows) {
+    try {
+      await lbSweepGate();
+      const pos = await getUserBeatmapPosition(
+        id,
+        config.osuUserId,
+        "high",
+        rulesetDef(r).apiName
+      );
+      applyGlobalCheck(id, pos, true, r);
+      logActivity(
+        "global tops",
+        () =>
+          `${mapLabel(id)} · fast-lane check: ${pos != null ? `#${pos}` : "outside top 100"}`
+      );
+    } catch (e) {
+      logError(e, `fast-lane global check map ${id}`);
+    }
+  }
+  } finally {
+    globalLaneBusy = false;
+  }
+}
+
+// ---------- Global leaderboard sweep: my top 1/8/15/25/50/100 positions ----------
+
+let globalWanted = false;
 
 /**
  * Checks my global leaderboard position on each played, not-yet-checked map
@@ -274,4 +276,27 @@ export async function runGlobalSweep(force = false): Promise<void> {
 
 export function pauseGlobalSweep(): void {
   globalWanted = false;
+}
+
+/**
+ * Deferred confirmation after a new best: like the country leaderboard, the
+ * global one can lag behind a fresh submit, the immediate check may return
+ * the OLD position (or none) and, when it lands outside the top 100, nothing
+ * would ever re-check it. One re-check a few minutes later catches it.
+ */
+const GLOBAL_CONFIRM_DELAY_MS = 3 * 60_000;
+
+export function scheduleGlobalConfirm(beatmapId: number, ruleset = 0): void {
+  const t = setTimeout(() => {
+    if (!config.hasCredentials) return;
+    getUserBeatmapPosition(
+      beatmapId,
+      config.osuUserId,
+      "high",
+      rulesetDef(ruleset).apiName
+    )
+      .then((pos) => applyGlobalCheck(beatmapId, pos, true, ruleset))
+      .catch((e) => logError(e, `deferred global check map ${beatmapId}`));
+  }, GLOBAL_CONFIRM_DELAY_MS);
+  t.unref(); // never keeps the process alive
 }

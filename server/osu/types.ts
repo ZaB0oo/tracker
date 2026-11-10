@@ -1,6 +1,6 @@
 /** Partial types for the osu! v2 API ("solo score" format, x-api-version >= 20220705). */
 
-export interface ApiMod {
+interface ApiMod {
   acronym: string;
   settings?: Record<string, unknown>;
 }

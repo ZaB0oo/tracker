@@ -22,7 +22,7 @@ const logError = (e: unknown, ctx: string) =>
 
 const WEBHOOK_RE = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
 
-export interface DiscordSettings {
+interface DiscordSettings {
   webhookSet: boolean;
   /** the configured webhooks, URL masked for display (token hidden). The
    * per-webhook flags are the ONLY routing truth: the historical global
@@ -39,7 +39,7 @@ export interface DiscordSettings {
 }
 
 /** the best-notification layout, editable in the settings */
-export interface DiscordTemplate {
+interface DiscordTemplate {
   /** embed title (placeholders allowed) */
   title: string;
   /** embed description, one template line per embed line */
@@ -92,7 +92,7 @@ function getDiscordTemplate(): DiscordTemplate {
  * historical single-URL key are both read as fallbacks so existing setups
  * keep working, and everything is rewritten in the new shape on first write.
  */
-export interface WebhookEntry {
+interface WebhookEntry {
   url: string;
   /** display name so several servers stay tellable apart ("" = unnamed) */
   name: string;
@@ -133,7 +133,7 @@ function migrateGlobalToggles(): void {
   setState("discord_notify_metrics", "");
 }
 
-export function getWebhookEntries(): WebhookEntry[] {
+function getWebhookEntries(): WebhookEntry[] {
   const raw = getState("discord_webhook_urls");
   if (raw) {
     try {
@@ -179,14 +179,14 @@ export function getWebhookEntries(): WebhookEntry[] {
     : [];
 }
 
-export function getWebhookUrls(): string[] {
+function getWebhookUrls(): string[] {
   return getWebhookEntries().map((e) => e.url);
 }
 
 const MAX_WEBHOOKS = 5;
 
 /** message kinds a webhook can subscribe to, column by column */
-export type MessageKind = "best" | "metric" | "snipe" | "toploss";
+type MessageKind = "best" | "metric" | "snipe" | "toploss";
 
 const kindFlag = (e: WebhookEntry, kind: MessageKind): boolean =>
   kind === "best" ? e.bests : kind === "metric" ? e.metrics : kind === "snipe" ? e.snipes : e.topLoss;
@@ -331,7 +331,7 @@ export function setDiscordSettings(o: {
  * dropped (so a score without pp or mods leaves no dangling separator); a
  * line whose placeholders all resolved empty disappears entirely.
  */
-export function renderTemplate(tpl: string, vars: Record<string, string>): string {
+function renderTemplate(tpl: string, vars: Record<string, string>): string {
   // a bold wrapper around a value that is already bold (honors carry their
   // own **) would nest ** and print literal stars; around a timestamp it
   // breaks the <t:..> rendering. Drop the wrapper in both cases.

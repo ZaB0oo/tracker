@@ -1,3 +1,7 @@
+/**
+ * Score import: fetches every score of the user map by map. A map is done once
+ * its `fetched_at` is stamped, so the import resumes where it stopped.
+ */
 import { config } from "../config.js";
 import { getDb, getStartedRulesets, getState, setState, sqlIn } from "../db/db.js";
 import { findStaleMultipliers } from "../logic/modMultiplier.js";
@@ -23,33 +27,12 @@ import {
   status,
 } from "./status.js";
 
-export let backfillWanted = false;
-
-/**
- * Backfills one diff for EVERY started ruleset that can play it (its native
- * mode, plus the converts of a std map), a single-mode fetch would miss the
- * other modes' scores on it.
- */
-export async function backfillMapAllModes(
-  beatmapId: number,
-  priority: "high" | "low",
-  errCtx: string
-): Promise<void> {
-  const b = getDb()
-    .prepare("SELECT ruleset FROM beatmaps WHERE id = ?")
-    .get(beatmapId) as { ruleset: number } | undefined;
-  if (!b) return;
-  for (const r of getStartedRulesets())
-    if (b.ruleset === r || b.ruleset === 0)
-      await backfillMap(beatmapId, priority, errCtx, r);
-}
-
 /**
  * Fetch and store my full score list for one map. Errors are logged and
  * swallowed: the map keeps fetched_at NULL and will be retried later.
  * Returns the fetched scores, or null on failure.
  */
-export async function backfillMap(
+async function backfillMap(
   beatmapId: number,
   priority: "high" | "low",
   errCtx: string,
@@ -72,149 +55,25 @@ export async function backfillMap(
 }
 
 /**
- * Background fill of convert_attrs: per-mode star rating and max combo of the
- * PLAYED converts (1 request each, low priority, resumable, unplayed
- * converts keep the std values as approximation until played). Kicked by the
- * periodic tick and after each backfill completion.
+ * Backfills one diff for EVERY started ruleset that can play it (its native
+ * mode, plus the converts of a std map), a single-mode fetch would miss the
+ * other modes' scores on it.
  */
-let convertAttrsRunning = false;
-
-export async function fillConvertAttrs(): Promise<void> {
-  if (convertAttrsRunning) return;
-  const modes = getStartedRulesets().filter((r) => r !== 0);
-  if (modes.length === 0) return;
-  convertAttrsRunning = true;
-  try {
-    const db = getDb();
-    const next = db.prepare(
-      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
-       JOIN beatmaps b ON b.id = u.beatmap_id
-       WHERE u.played = 1 AND u.ruleset IN (${modes.join(",")}) AND b.ruleset = 0
-         AND NOT EXISTS (SELECT 1 FROM convert_attrs ca
-                         WHERE ca.beatmap_id = u.beatmap_id AND ca.ruleset = u.ruleset
-                           -- max_combo = 0 was the "API said nothing" sentinel:
-                           -- such rows must be re-fetched, not treated as done
-                           AND ca.max_combo IS NOT NULL AND ca.max_combo > 0)
-       LIMIT 100`
-    );
-    const ins = db.prepare(
-      `INSERT OR REPLACE INTO convert_attrs (beatmap_id, ruleset, star_rating, max_combo, fetched_at)
-       VALUES (?, ?, ?, ?, datetime('now'))`
-    );
-    let done = 0;
-    for (;;) {
-      const rows = next.all() as { id: number; r: number }[];
-      if (rows.length === 0) break;
-      for (const { id, r } of rows) {
-        const a = await getConvertAttrs(id, rulesetDef(r).apiName, "low");
-        if (!a) return; // API down: the next tick retries
-        ins.run(id, r, a.starRating, a.maxCombo);
-        // the FC reference just arrived: scores stored before it could never
-        // resolve to PERFECT by combo, re-evaluate them now
-        if (a.maxCombo != null) recomputeFcForMap(id, r);
-        done++;
-      }
-      logActivity(
-        "convert attrs",
-        `${done} played convert(s) enriched (per-mode SR / max combo)`
-      );
-    }
-  } finally {
-    convertAttrsRunning = false;
-  }
+export async function backfillMapAllModes(
+  beatmapId: number,
+  priority: "high" | "low",
+  errCtx: string
+): Promise<void> {
+  const b = getDb()
+    .prepare("SELECT ruleset FROM beatmaps WHERE id = ?")
+    .get(beatmapId) as { ruleset: number } | undefined;
+  if (!b) return;
+  for (const r of getStartedRulesets())
+    if (b.ruleset === r || b.ruleset === 0)
+      await backfillMap(beatmapId, priority, errCtx, r);
 }
 
-/**
- * One-shot (state key): re-reads the scores osu! recomputed after we stored
- * them, by id because the per-map endpoint only returns the best of each mod
- * combination. Tried once per launch; bumping the key re-runs it.
- * ponytail: a null also means "deleted on osu!", so an outage in the middle of
- * the run leaves the rest stale. Only a run that read nothing is retried.
- */
-let staleMultipliersTried = false;
-
-export async function refreshStaleMultipliers(): Promise<void> {
-  const KEY = "mult_stale_refresh";
-  if (staleMultipliersTried || getState(KEY) === "v1") return;
-  staleMultipliersTried = true;
-  const stale = findStaleMultipliers(getDb());
-  let read = 0;
-  for (const { id, beatmap_id, ruleset } of stale) {
-    const score = await getScoreById(id, "low");
-    if (!score) continue;
-    saveScores(beatmap_id, [score], { markFetched: false, ruleset });
-    read++;
-  }
-  if (read > 0 || stale.length === 0) setState(KEY, "v1");
-  if (read > 0) logActivity("scores", `${read} score(s) re-read: multiplier out of line`);
-}
-
-/**
- * Played maps whose score import never ran AT ALL (a delta/most-played mark
- * with no backfill pass since): fetch them directly at high priority. Runs
- * FIRST in the tick so the fetched bests exist before the fast lanes and
- * sweeps look for their checks. A handful of rows at most, then empty.
- */
-export async function healNeverFetchedMaps(): Promise<void> {
-  if (!config.hasCredentials) return;
-  const db = getDb();
-  const modes = sqlIn(getStartedRulesets());
-  const unfetched = db
-    .prepare(
-      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
-       JOIN beatmaps b ON b.id = u.beatmap_id
-       WHERE u.ruleset IN (${modes}) AND u.played = 1 AND u.fetched_at IS NULL
-         AND (b.ruleset = u.ruleset OR b.ruleset = 0)
-         AND b.status IN (1, 2, 4)
-       LIMIT 50`
-    )
-    .all() as { id: number; r: number }[];
-  for (const { id, r } of unfetched) {
-    const scores = await backfillMap(id, "high", `healing fetch map ${id}`, r);
-    if (scores)
-      logActivity(
-        "healing",
-        () => `${mapLabel(id)} · first score import (${scores.length} score(s))`
-      );
-  }
-}
-
-/**
- * Manual re-fetch of MY scores on every already-fetched diff of a set, all
- * started rulesets. The recent-scores endpoint only covers 24 h, so plays made
- * while the app was off are invisible to polling, this recovers what the
- * per-map endpoint exposes (the best score per mod combination; other offline
- * plays are not retrievable, except one by one via their score id).
- */
-export async function refetchSetScores(setId: number): Promise<number> {
-  const rows = getDb()
-    .prepare(
-      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
-       JOIN beatmaps b ON b.id = u.beatmap_id
-       WHERE b.beatmapset_id = ? AND u.fetched_at IS NOT NULL`
-    )
-    .all(setId) as { id: number; r: number }[];
-  for (const { id, r } of rows)
-    await backfillMap(id, "high", `re-fetch set ${setId}: map ${id}`, r);
-  if (rows.length > 0)
-    logActivity("import", `set ${setId}: ${rows.length} diff(s) re-checked for scores`);
-  return rows.length;
-}
-
-export function pauseBackfill(): void {
-  backfillWanted = false;
-}
-
-export async function resumeBackfill(): Promise<void> {
-  if (status.backfill.running) return;
-  await startBackfill();
-}
-
-/** Starts a pass without checking for a running one (the initial pipeline's entry). */
-export async function startBackfill(): Promise<void> {
-  backfillWanted = true;
-  await runBackfill();
-}
+let backfillWanted = false;
 
 async function runBackfill(): Promise<void> {
   const db = getDb();
@@ -303,6 +162,151 @@ async function runBackfill(): Promise<void> {
   } finally {
     status.backfill.running = false;
   }
+}
+
+/** Starts a pass without checking for a running one (the initial pipeline's entry). */
+export async function startBackfill(): Promise<void> {
+  backfillWanted = true;
+  await runBackfill();
+}
+
+export async function resumeBackfill(): Promise<void> {
+  if (status.backfill.running) return;
+  await startBackfill();
+}
+
+export function pauseBackfill(): void {
+  backfillWanted = false;
+}
+
+/**
+ * Played maps whose score import never ran AT ALL (a delta/most-played mark
+ * with no backfill pass since): fetch them directly at high priority. Runs
+ * FIRST in the tick so the fetched bests exist before the fast lanes and
+ * sweeps look for their checks. A handful of rows at most, then empty.
+ */
+export async function healNeverFetchedMaps(): Promise<void> {
+  if (!config.hasCredentials) return;
+  const db = getDb();
+  const modes = sqlIn(getStartedRulesets());
+  const unfetched = db
+    .prepare(
+      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
+       JOIN beatmaps b ON b.id = u.beatmap_id
+       WHERE u.ruleset IN (${modes}) AND u.played = 1 AND u.fetched_at IS NULL
+         AND (b.ruleset = u.ruleset OR b.ruleset = 0)
+         AND b.status IN (1, 2, 4)
+       LIMIT 50`
+    )
+    .all() as { id: number; r: number }[];
+  for (const { id, r } of unfetched) {
+    const scores = await backfillMap(id, "high", `healing fetch map ${id}`, r);
+    if (scores)
+      logActivity(
+        "healing",
+        () => `${mapLabel(id)} · first score import (${scores.length} score(s))`
+      );
+  }
+}
+
+/**
+ * Manual re-fetch of MY scores on every already-fetched diff of a set, all
+ * started rulesets. The recent-scores endpoint only covers 24 h, so plays made
+ * while the app was off are invisible to polling, this recovers what the
+ * per-map endpoint exposes (the best score per mod combination; other offline
+ * plays are not retrievable, except one by one via their score id).
+ */
+export async function refetchSetScores(setId: number): Promise<number> {
+  const rows = getDb()
+    .prepare(
+      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
+       JOIN beatmaps b ON b.id = u.beatmap_id
+       WHERE b.beatmapset_id = ? AND u.fetched_at IS NOT NULL`
+    )
+    .all(setId) as { id: number; r: number }[];
+  for (const { id, r } of rows)
+    await backfillMap(id, "high", `re-fetch set ${setId}: map ${id}`, r);
+  if (rows.length > 0)
+    logActivity("import", `set ${setId}: ${rows.length} diff(s) re-checked for scores`);
+  return rows.length;
+}
+
+/**
+ * Background fill of convert_attrs: per-mode star rating and max combo of the
+ * PLAYED converts (1 request each, low priority, resumable, unplayed
+ * converts keep the std values as approximation until played). Kicked by the
+ * periodic tick and after each backfill completion.
+ */
+let convertAttrsRunning = false;
+
+export async function fillConvertAttrs(): Promise<void> {
+  if (convertAttrsRunning) return;
+  const modes = getStartedRulesets().filter((r) => r !== 0);
+  if (modes.length === 0) return;
+  convertAttrsRunning = true;
+  try {
+    const db = getDb();
+    const next = db.prepare(
+      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
+       JOIN beatmaps b ON b.id = u.beatmap_id
+       WHERE u.played = 1 AND u.ruleset IN (${modes.join(",")}) AND b.ruleset = 0
+         AND NOT EXISTS (SELECT 1 FROM convert_attrs ca
+                         WHERE ca.beatmap_id = u.beatmap_id AND ca.ruleset = u.ruleset
+                           -- max_combo = 0 was the "API said nothing" sentinel:
+                           -- such rows must be re-fetched, not treated as done
+                           AND ca.max_combo IS NOT NULL AND ca.max_combo > 0)
+       LIMIT 100`
+    );
+    const ins = db.prepare(
+      `INSERT OR REPLACE INTO convert_attrs (beatmap_id, ruleset, star_rating, max_combo, fetched_at)
+       VALUES (?, ?, ?, ?, datetime('now'))`
+    );
+    let done = 0;
+    for (;;) {
+      const rows = next.all() as { id: number; r: number }[];
+      if (rows.length === 0) break;
+      for (const { id, r } of rows) {
+        const a = await getConvertAttrs(id, rulesetDef(r).apiName, "low");
+        if (!a) return; // API down: the next tick retries
+        ins.run(id, r, a.starRating, a.maxCombo);
+        // the FC reference just arrived: scores stored before it could never
+        // resolve to PERFECT by combo, re-evaluate them now
+        if (a.maxCombo != null) recomputeFcForMap(id, r);
+        done++;
+      }
+      logActivity(
+        "convert attrs",
+        `${done} played convert(s) enriched (per-mode SR / max combo)`
+      );
+    }
+  } finally {
+    convertAttrsRunning = false;
+  }
+}
+
+/**
+ * One-shot (state key): re-reads the scores osu! recomputed after we stored
+ * them, by id because the per-map endpoint only returns the best of each mod
+ * combination. Tried once per launch; bumping the key re-runs it.
+ * ponytail: a null also means "deleted on osu!", so an outage in the middle of
+ * the run leaves the rest stale. Only a run that read nothing is retried.
+ */
+let staleMultipliersTried = false;
+
+export async function refreshStaleMultipliers(): Promise<void> {
+  const KEY = "mult_stale_refresh";
+  if (staleMultipliersTried || getState(KEY) === "v1") return;
+  staleMultipliersTried = true;
+  const stale = findStaleMultipliers(getDb());
+  let read = 0;
+  for (const { id, beatmap_id, ruleset } of stale) {
+    const score = await getScoreById(id, "low");
+    if (!score) continue;
+    saveScores(beatmap_id, [score], { markFetched: false, ruleset });
+    read++;
+  }
+  if (read > 0 || stale.length === 0) setState(KEY, "v1");
+  if (read > 0) logActivity("scores", `${read} score(s) re-read: multiplier out of line`);
 }
 
 /**

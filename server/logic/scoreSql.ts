@@ -70,7 +70,7 @@ export function witherSql(stdExpr: string, nExpr: string = N_OBJ): string {
  * Realistic missing of a map: skill-curve prediction minus the current best,
  * in the requested metric (0 = nothing to grab given MY level).
  */
-export function missingExprs(
+function missingExprs(
   mode: "classic" | "lazer",
   ruleset = 0
 ): {

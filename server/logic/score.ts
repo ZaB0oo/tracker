@@ -88,7 +88,7 @@ export function computeRate(
  * count too: rosu-pp rates them far lower (a relax "12★" is really ~5★), and
  * leaving them out of the key made an RX play borrow the honest rating.
  */
-export const SR_MODS = new Set([
+const SR_MODS = new Set([
   "DT", "NC", "HT", "DC", "HR", "EZ", "FL", "HD", "TD", "WU", "WD", "AS",
   "DA", "RX", "AP",
   "1K", "2K", "3K", "4K", "5K", "6K", "7K", "8K", "9K", "10K", "DS",

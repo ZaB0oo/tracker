@@ -20,23 +20,23 @@ export const RULESET_OSU = 0;
 export const RULESET_TAIKO = 1;
 export const RULESET_CATCH = 2;
 export const RULESET_MANIA = 3;
-export const ALL_RULESETS = [
+const ALL_RULESETS = [
   RULESET_OSU,
   RULESET_TAIKO,
   RULESET_CATCH,
   RULESET_MANIA,
 ] as const;
-export type RulesetId = (typeof ALL_RULESETS)[number];
+type RulesetId = (typeof ALL_RULESETS)[number];
 
 /** One hit-statistic field of a score, as exposed to metric filters. */
-export interface HitField {
+interface HitField {
   /** key in the score's `statistics` JSON (osu-web snake_case) */
   key: string;
   /** short label for the UI */
   label: string;
 }
 
-export interface RulesetDef {
+interface RulesetDef {
   id: RulesetId;
   /** API identifier (mode= query params, ruleset fields) */
   apiName: "osu" | "taiko" | "fruits" | "mania";
@@ -183,11 +183,6 @@ export function withConvertSource(started: number[]): number[] {
   return started.some((r) => r !== RULESET_OSU) && !started.includes(RULESET_OSU)
     ? [RULESET_OSU, ...started]
     : started;
-}
-
-/** Ruleset bitmask (1 osu!, 2 taiko, 4 catch, 8 mania) of a ruleset list. */
-export function rulesetMask(rulesets: number[]): number {
-  return rulesets.reduce((m, r) => m | (1 << r), 0);
 }
 
 /** Seed formats, in order of appearance. */

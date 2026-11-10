@@ -3,8 +3,14 @@ import { config } from "../config.js";
 import { getActiveRulesets, getDb, getStartedRulesets, setState, sqlIn } from "../db/db.js";
 import { isLoopback } from "../guards.js";
 import { saveScores } from "../logic/repo.js";
-import { packSeedCounts } from "../logic/rulesets.js";
-import { isUserConnected } from "../osu/api.js";
+import { packSeedCounts, rulesetDef } from "../logic/rulesets.js";
+import {
+  getBeatmapsByIds,
+  getBeatmapsetById,
+  getBestScores,
+  getScoreById,
+  isUserConnected,
+} from "../osu/api.js";
 import type { SoloScore } from "../osu/types.js";
 import {
   pauseBackfill,
@@ -12,6 +18,7 @@ import {
   refetchSetScores,
   resumeBackfill,
 } from "../sync/backfill.js";
+import { fetchBeatmapsetFromWeb, keptDiffCount } from "../sync/catalog.js";
 import {
   enrichCatalog,
   ensureCatalogComplete,
@@ -23,8 +30,8 @@ import {
 } from "../sync/catalogTasks.js";
 import { pauseCountrySweep, runCountrySweep } from "../sync/checks/country.js";
 import { pauseGlobalSweep, runGlobalSweep } from "../sync/checks/global.js";
-import { runPipeline } from "../sync/scheduler.js";
 import { pollRecentScores } from "../sync/poll.js";
+import { runInitialSync } from "../sync/scheduler.js";
 import { clearSyncErrors } from "../sync/status.js";
 import { getDaemonStatus } from "../sync/statusReport.js";
 
@@ -105,8 +112,6 @@ syncRouter.post("/sync/refresh-top-pp", async (req, res) => {
     );
     // offline / API failure / slow token acquisition → local list only
     try {
-      const { getBestScores } = await import("../osu/api.js");
-      const { rulesetDef } = await import("../logic/rulesets.js");
       const modeName = rulesetDef(R).apiName;
       const timeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("official top: timeout")), 20_000)
@@ -244,7 +249,7 @@ syncRouter.post("/sync/start", (req, res) => {
       .status(400)
       .json({ ok: false, error: "enable osu! in Settings first" });
   setState("ruleset_started_0", "1");
-  void runPipeline({ skipCatalog: req.query.skipCatalog === "1" });
+  void runInitialSync({ skipCatalog: req.query.skipCatalog === "1" });
   res.json({ ok: true });
 });
 
@@ -336,7 +341,6 @@ syncRouter.post("/sync/import-any", async (req, res) => {
   const input = String((req.body as { input?: string } | undefined)?.input ?? "").trim();
   if (!input) return res.status(400).json({ ok: false, error: "empty input" });
 
-  const { getBeatmapsByIds, getScoreById } = await import("../osu/api.js");
   type Resolved = { setId: number; kind: string; score?: SoloScore };
   /** resolves whatever was pasted into a beatmapset id (+ how it was read) */
   const resolve = async (): Promise<Resolved | string> => {
@@ -450,7 +454,6 @@ syncRouter.post("/sync/import-set/:id", async (req, res) => {
 // Open http://localhost:3727/api/debug/pp-diff in a browser.
 syncRouter.get("/debug/pp-diff", async (_req, res) => {
   try {
-    const { getBestScores } = await import("../osu/api.js");
     const official = [
       ...(await getBestScores(config.osuUserId, 50, 0)),
       ...(await getBestScores(config.osuUserId, 50, 50)),
@@ -514,8 +517,6 @@ syncRouter.get("/debug/set/:id", async (req, res) => {
   // throws and the request would hang forever with no response
   if (!Number.isInteger(id) || id <= 0)
     return res.status(400).json({ ok: false, error: "invalid set id" });
-  const { getBeatmapsetById } = await import("../osu/api.js");
-  const { fetchBeatmapsetFromWeb, keptDiffCount } = await import("../sync/catalog.js");
   const db = getDb();
   const local = db
     .prepare(

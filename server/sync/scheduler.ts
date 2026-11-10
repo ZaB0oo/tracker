@@ -1,15 +1,17 @@
 /**
- * Sync daemon: orchestrates catalog -> enrichment -> backfill, plus the
- * periodic polling of new scores (highest priority of all), plus the daily
- * catch-up of newly ranked/loved maps.
+ * What runs in the background, and when:
  *
- * Steps persisted in sync_state, everything is resumable after crash/stop:
- *  - backfill: only maps with fetched_at NULL are processed => trivial resume
- *  - catalog API: cursor_string persisted
- *  - daily delta: timestamp persisted (catalog_delta_at)
+ *  - new scores: at startup, then every poll interval (poll.ts);
+ *  - the maintenance pass below: 1 min after startup, then every 6 h;
+ *  - the fast lanes of both leaderboard checks: every 30 min;
+ *  - the initial sync (catalog, map details, score import): once, on request.
+ *
+ * Everything resumes after a crash or a stop: the score import only takes
+ * maps with `fetched_at` NULL, the catalog enumeration persists its cursors
+ * and the daily delta its timestamp.
  */
 import { config } from "../config.js";
-import { getDb, getStartedRulesets, getState, sqlIn } from "../db/db.js";
+import { getDb, getStartedRulesets, getState } from "../db/db.js";
 import { isUserConnected } from "../osu/api.js";
 import {
   fillConvertAttrs,
@@ -26,8 +28,9 @@ import {
   MIN_EXPECTED_STD_DIFFS,
   refreshCatalogDelta,
 } from "./catalogTasks.js";
-import { getCountryRecheckHours, runCountryFastLane, runCountrySweep } from "./checks/country.js";
-import { getGlobalRecheckHours, runGlobalFastLane, runGlobalSweep } from "./checks/global.js";
+import { requeueCountryChecks, runCountryFastLane, runCountrySweep } from "./checks/country.js";
+import { requeueGlobalChecks, runGlobalFastLane, runGlobalSweep } from "./checks/global.js";
+import { refreshPacksDelta } from "./packs.js";
 import {
   isGlobalTrackingEnabled,
   logActivity,
@@ -37,158 +40,140 @@ import {
   status,
 } from "./status.js";
 
-let deltaTimer: ReturnType<typeof setInterval> | null = null;
-let fastLaneTimer: ReturnType<typeof setInterval> | null = null;
+const MAINTENANCE_EVERY_MS = 6 * 3600 * 1000;
+const FAST_LANES_EVERY_MS = 30 * 60_000;
+/** New maps are looked up about once a day, however often the app restarts. */
+const DELTA_MIN_INTERVAL_MS = 20 * 3600 * 1000;
 
-export function startCatalogRefresh(): void {
-  if (deltaTimer) return;
-  const MIN_INTERVAL_MS = 20 * 3600 * 1000; // at most ~1x/day, even if we restart often
-  const tick = async () => {
-    if (!config.hasCredentials) return; // first launch: nothing to do yet
-    try {
-      await ensureCatalogComplete(); // catches up an incomplete catalog, whatever happens
-      // a catalog import is running (pipeline): everything else waits for it
-      if (running.catalog || status.phase === "catalog") return;
-      // DMCA/delisted sets are invisible to the search enumeration: once it is
-      // done, import any set from the shipped known-sets list that is missing.
-      const diffs = (
-        getDb()
-          .prepare("SELECT COUNT(*) c FROM beatmaps WHERE ruleset = 0")
-          .get() as { c: number }
-      ).c;
-      if (diffs >= MIN_EXPECTED_STD_DIFFS) {
-        // automatic catch-up of the seed list (new app versions can ship a
-        // bigger seed-sets.json: users get the new sets without any action)
-        await importMissingKnownSets();
-      }
-      // then the gaps left by the search: max_combo, and the checksums added
-      // for the collection export on databases enriched before that column.
-      // Background: it can run for an hour and nothing else depends on it.
-      // Never while the catalog is still being completed (repair, known-sets,
-      // dump check), that pass settles the map count and comes first.
-      if (
-        !running.enrichCatchup &&
-        !status.backfill.running &&
-        !running.seed &&
-        maintenanceTasks.size === 0
-      ) {
-        running.enrichCatchup = true;
-        void enrichCatalog()
-          .catch((e) => logError(e, "map details"))
-          .finally(() => {
-            running.enrichCatchup = false;
-          });
-      }
-      // ---- Check pipeline (see CONTEXT.md, "Check pipeline"). Per side:
-      // 1) REQUEUE what deserves a re-check (stale held states, checks
-      //    stamped too close to a fresh score, suspect events);
-      // 2) FAST LANE: one direct high-priority pass over the data holes,
-      //    ahead of the queue;
-      // 3) SWEEP: the low-priority background queue does the rest.
-      // Never-fetched maps are healed first so their checks exist at all.
-      await healNeverFetchedMaps().catch((e) => logError(e, "never-fetched heal"));
-      void refreshStaleMultipliers().catch((e) => logError(e, "stale multipliers"));
-      if (isUserConnected()) {
-        const cdb = getDb();
-        // stale held #1s: back into the queue after the configured delay
-        cdb
-          .prepare(
-            `UPDATE beatmap_user SET country_checked_at = NULL
-             WHERE ruleset IN (${sqlIn(getStartedRulesets())}) AND country_first = 1
-               AND country_checked_at < datetime('now', '-' || ? || ' hours')`
-          )
-          .run(getCountryRecheckHours());
-        // a check stamped within 15 min of a recent score may predate the
-        // leaderboard update, and the deferred-confirm timer does not
-        // survive a restart (same rule as the global side)
-        cdb.exec(
-          `UPDATE beatmap_user SET country_checked_at = NULL
-           WHERE ruleset IN (${sqlIn(getStartedRulesets())})
-             AND country_checked_at IS NOT NULL AND EXISTS (
-             SELECT 1 FROM scores s
-             WHERE s.beatmap_id = beatmap_user.beatmap_id
-               AND s.ruleset = beatmap_user.ruleset
-               AND datetime(s.ended_at) >= datetime('now', '-2 days')
-               AND datetime(beatmap_user.country_checked_at) <= datetime(s.ended_at, '+15 minutes'))`
-        );
-        await runCountryFastLane().catch((e) => logError(e, "country fast lane"));
-        void runCountrySweep();
-      }
-      if (isGlobalTrackingEnabled()) {
-        const gdb = getDb();
-        // stale held top-100 positions: back into the queue
-        gdb
-          .prepare(
-            `UPDATE beatmap_user SET global_checked_at = NULL
-             WHERE ruleset IN (${sqlIn(getStartedRulesets())})
-               AND global_rank IS NOT NULL AND global_rank <= 100
-               AND global_checked_at < datetime('now', '-' || ? || ' hours')`
-          )
-          .run(getGlobalRecheckHours());
-        // a position stamped within 15 min of a recent score may predate
-        // the leaderboard update, and the deferred-confirm timer does not
-        // survive a restart
-        gdb.exec(
-          `UPDATE beatmap_user SET global_checked_at = NULL
-           WHERE ruleset IN (${sqlIn(getStartedRulesets())})
-             AND global_checked_at IS NOT NULL AND EXISTS (
-             SELECT 1 FROM scores s
-             WHERE s.beatmap_id = beatmap_user.beatmap_id
-               AND s.ruleset = beatmap_user.ruleset
-               AND datetime(s.ended_at) >= datetime('now', '-2 days')
-               AND datetime(beatmap_user.global_checked_at) <= datetime(s.ended_at, '+15 minutes'))`
-        );
-        await runGlobalFastLane().catch((e) => logError(e, "global fast lane"));
-        void runGlobalSweep();
-      }
-      if (!status.backfill.running && !running.catalog)
-        void fillConvertAttrs().catch((e) => logError(e, "convert attrs"));
-      // Self-heal: a STARTED mode whose initial enumeration never finished
-      // (restart mid-import, remaining ranked years, the whole loved
-      // category…) is resumed from its persisted slice cursors.
-      const unfinished = getStartedRulesets().filter(
-        (r) => r !== 0 && getState(`catalog_done_m${r}`) !== "1"
-      );
-      if (unfinished.length > 0 && !running.catalog && !status.backfill.running)
-        void ensureCatalogComplete(false, unfinished)
-          .then(() => importMissingKnownSets())
-          .then(() => enrichCatalog())
-          .then(() => resumeBackfill())
-          // without this catch a mid-chain failure was only a stderr line:
-          // the sync bar read "idle" and the mode looked dead for 6 h
-          .catch((e) => logError(e, "catalog self-heal"));
-      // new official packs (no-op until the user imported the definitions)
-      if (!running.packsDelta) {
-        running.packsDelta = true;
-        void import("./packs.js")
-          .then((m) => m.refreshPacksDelta((msg) => logActivity("packs", msg)))
-          .catch((e) => logError(e, "packs delta"))
-          .finally(() => (running.packsDelta = false));
-      }
-      const last = getState("catalog_delta_at");
-      if (last && Date.now() - Date.parse(last) < MIN_INTERVAL_MS) return;
-      await refreshCatalogDelta();
-    } catch (e) {
-      logError(e, "periodic task (delta/snipe-check, will retry in 6 h)");
-    }
-  };
-  setTimeout(() => void tick(), 60_000); // 1 min after startup
-  deltaTimer = setInterval(() => void tick(), 6 * 3600 * 1000); // re-check every 6h
+let started = false;
+
+export function startScheduler(): void {
+  if (started) return;
+  started = true;
+  setTimeout(() => void maintenancePass(), 60_000);
+  setInterval(() => void maintenancePass(), MAINTENANCE_EVERY_MS);
   // The fast lanes also run on their OWN half-hour cadence: a fresh play
   // whose position the API has not computed yet fails its immediate check,
   // its deferred confirm AND the startup lane, and waiting for the next 6 h
-  // tick to retry read as "my new top never shows up". Cheap when empty.
-  fastLaneTimer = setInterval(() => {
+  // pass to retry read as "my new top never shows up". Cheap when empty.
+  setInterval(() => {
     if (isUserConnected())
       void runCountryFastLane().catch((e) => logError(e, "country fast lane"));
     if (isGlobalTrackingEnabled())
       void runGlobalFastLane(false).catch((e) => logError(e, "global fast lane"));
-  }, 30 * 60_000);
+  }, FAST_LANES_EVERY_MS);
 }
 
-// ---------- Initial pipeline (catalog, enrichment, backfill) ----------
+async function maintenancePass(): Promise<void> {
+  if (!config.hasCredentials) return; // first launch: nothing to do yet
+  try {
+    await ensureCatalogComplete(); // catches up an incomplete catalog, whatever happens
+    // a catalog import is running (initial sync): everything else waits for it
+    if (running.catalog || status.phase === "catalog") return;
+    await catchUpKnownSets();
+    startMapDetailsCatchUp();
+    await runCheckPipeline();
+    if (!status.backfill.running && !running.catalog)
+      void fillConvertAttrs().catch((e) => logError(e, "convert attrs"));
+    resumeUnfinishedEnumerations();
+    startPacksDelta();
+    await dailyCatalogDelta();
+  } catch (e) {
+    logError(e, "periodic task (delta/snipe-check, will retry in 6 h)");
+  }
+}
 
-export async function runPipeline(opts?: { skipCatalog?: boolean }) {
+/**
+ * DMCA/delisted sets are invisible to the search enumeration: once it is
+ * done, import any set of the shipped known-sets list that is missing. A new
+ * app version can ship a bigger list: users get the new sets without any action.
+ */
+async function catchUpKnownSets(): Promise<void> {
+  const stdDiffs = (
+    getDb().prepare("SELECT COUNT(*) c FROM beatmaps WHERE ruleset = 0").get() as { c: number }
+  ).c;
+  if (stdDiffs >= MIN_EXPECTED_STD_DIFFS) await importMissingKnownSets();
+}
+
+/**
+ * What the search does not give: max_combo, and the checksums added for the
+ * collection export on databases enriched before that column. In the
+ * background: it can run for an hour and nothing else depends on it. Never
+ * while the catalog is still being completed (repair, known sets, dump
+ * check): that pass settles the map count and comes first.
+ */
+function startMapDetailsCatchUp(): void {
+  if (
+    running.enrichCatchup ||
+    status.backfill.running ||
+    running.seed ||
+    maintenanceTasks.size > 0
+  )
+    return;
+  running.enrichCatchup = true;
+  void enrichCatalog()
+    .catch((e) => logError(e, "map details"))
+    .finally(() => {
+      running.enrichCatchup = false;
+    });
+}
+
+/**
+ * Country #1 and global position checks, see checks/shared.ts: per side,
+ * requeue, then the fast lane, then the sweep. Never-fetched maps are healed
+ * first so their checks exist at all.
+ */
+async function runCheckPipeline(): Promise<void> {
+  await healNeverFetchedMaps().catch((e) => logError(e, "never-fetched heal"));
+  void refreshStaleMultipliers().catch((e) => logError(e, "stale multipliers"));
+  if (isUserConnected()) {
+    requeueCountryChecks();
+    await runCountryFastLane().catch((e) => logError(e, "country fast lane"));
+    void runCountrySweep();
+  }
+  if (isGlobalTrackingEnabled()) {
+    requeueGlobalChecks();
+    await runGlobalFastLane().catch((e) => logError(e, "global fast lane"));
+    void runGlobalSweep();
+  }
+}
+
+/**
+ * A STARTED mode whose initial enumeration never finished (restart
+ * mid-import, remaining ranked years, the whole loved category…) is resumed
+ * from its persisted slice cursors.
+ */
+function resumeUnfinishedEnumerations(): void {
+  const unfinished = getStartedRulesets().filter(
+    (r) => r !== 0 && getState(`catalog_done_m${r}`) !== "1"
+  );
+  if (unfinished.length === 0 || running.catalog || status.backfill.running) return;
+  void ensureCatalogComplete(false, unfinished)
+    .then(() => importMissingKnownSets())
+    .then(() => enrichCatalog())
+    .then(() => resumeBackfill())
+    // without this catch a mid-chain failure was only a stderr line: the
+    // sync bar read "idle" and the mode looked dead for 6 h
+    .catch((e) => logError(e, "catalog self-heal"));
+}
+
+/** New official packs (no-op until the user imported the definitions). */
+function startPacksDelta(): void {
+  if (running.packsDelta) return;
+  running.packsDelta = true;
+  void refreshPacksDelta((msg) => logActivity("packs", msg))
+    .catch((e) => logError(e, "packs delta"))
+    .finally(() => (running.packsDelta = false));
+}
+
+async function dailyCatalogDelta(): Promise<void> {
+  const last = getState("catalog_delta_at");
+  if (last && Date.now() - Date.parse(last) < DELTA_MIN_INTERVAL_MS) return;
+  await refreshCatalogDelta();
+}
+
+/** The initial sync started from the UI: catalog, then map details, then every score. */
+export async function runInitialSync(opts?: { skipCatalog?: boolean }): Promise<void> {
   try {
     const db = getDb();
     const hasCatalog =
@@ -196,7 +181,7 @@ export async function runPipeline(opts?: { skipCatalog?: boolean }) {
 
     if (!opts?.skipCatalog && (!hasCatalog || !getState("catalog_imported_at"))) {
       status.phase = "catalog";
-      // Mutual exclusion with the background completion (periodic tick): two
+      // Mutual exclusion with the background completion (maintenance pass): two
       // concurrent enumerations would duplicate the work and burn API budget.
       while (running.catalog) {
         status.message =
@@ -234,4 +219,3 @@ export async function runPipeline(opts?: { skipCatalog?: boolean }) {
     logError(e);
   }
 }
-

@@ -1,3 +1,7 @@
+/**
+ * Country #1 tracking: is the user first of his country on a map. Needs a
+ * connected osu!supporter account. Pipeline described in shared.ts.
+ */
 import { config } from "../../config.js";
 import { getDb, getStartedRulesets, getState, setState, sqlIn } from "../../db/db.js";
 import { rulesetDef } from "../../logic/rulesets.js";
@@ -6,117 +10,14 @@ import { notifyCountryFirstLost, updateBestHonors } from "../../notify/discord.j
 import { getCountryTop, getStoredCountryCode, isUserConnected } from "../../osu/api.js";
 import type { SoloScore } from "../../osu/types.js";
 import { logActivity, logError, mapLabel, running, status } from "../status.js";
-import { BELT_MAX, beltHit, beltHits, DEFAULT_RECHECK_HOURS, lbSweepGate } from "./shared.js";
-
-/** Country checks need a connected account with supporter: once that error
- * shows up, stop the pass instead of failing on every remaining map. */
-export function isCountryAuthError(e: unknown): boolean {
-  const msg = String(e);
-  return (
-    msg.includes("not connected") ||
-    msg.includes("supporter") ||
-    // oauth endpoint throttled or refresh cooling down: stop the pass, the
-    // periodic tick will retry, iterating the queue would hammer oauth
-    msg.includes("user oauth") ||
-    msg.includes("backing off")
-  );
-}
-
-/** Delay (hours) before re-checking a held country #1, configurable in the UI. */
-export function getCountryRecheckHours(): number {
-  const v = Number(getState("country_recheck_hours"));
-  return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
-}
-
-// ---------- Country leaderboard sweep: my country #1s ----------
-
-export let countryWanted = false;
-
-// Manual pause is sticky AND persistent (sync_state): automatic starts (poll
-// auto-resume, 6 h tick, auth callback…) respect it across restarts; only a
-// manual start (force) lifts it.
-export function isCountryPaused(): boolean {
-  return getState("country_sweep_paused") === "1";
-}
-
-/**
- * Deferred confirmation after a new score: osu!'s leaderboard can take a
- * moment to include a fresh submit, so an immediate "not #1" result may be
- * stale. One re-check ~2 min later catches the propagation lag (without it,
- * the map would be stamped as checked and never revisited, since the periodic
- * snipe re-check only targets maps where country_first = 1).
- */
-const COUNTRY_CONFIRM_DELAY_MS = 2 * 60_000;
-
-export function scheduleCountryConfirm(beatmapId: number, ruleset = 0): void {
-  const t = setTimeout(() => {
-    if (!isUserConnected()) return;
-    getCountryTop(beatmapId, "high", rulesetDef(ruleset).apiName)
-      .then((top) => applyCountryCheck(beatmapId, top, true, ruleset))
-      .catch((e) => logError(e, `deferred country check map ${beatmapId}`));
-  }, COUNTRY_CONFIRM_DELAY_MS);
-  t.unref(); // never keeps the process alive
-}
-
-/**
- * FAST LANES: one direct high-priority pass per side over the data holes,
- * run at each periodic tick after the requeues and before the sweeps. The
- * sweeps would eventually reach every pending map, but BEHIND tens of
- * thousands of queued re-checks, hours away at the rate limit; a hole must
- * fill within the next minute, not tomorrow. Both are capped per tick and
- * cheap when empty; the sweeps stay the safety net. All three healing
- * rules scope to ranked/approved/loved maps: stray rows outside the pool
- * (graveyard leftovers of an old import) have no leaderboard and would
- * otherwise read as an eternal hole, re-checked every tick. (These two absorbed
- * confirmRecentCountry/GlobalChecks, confirmRepairedChecks and the direct
- * global block of the never-checked healing, which overlapped.)
- */
-
-/** Country holes: pending checks on maps with a score under 2 days (the
- * deferred confirm dies with a restart, the 15-min requeue feeds this). */
-let countryLaneBusy = false;
-
-export async function runCountryFastLane(): Promise<void> {
-  if (countryLaneBusy || !isUserConnected()) return;
-  countryLaneBusy = true;
-  try {
-  const modes = sqlIn(getStartedRulesets()); // sqlIn: "IN ()" is a syntax error
-  const rows = getDb()
-    .prepare(
-      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
-       JOIN beatmaps b ON b.id = u.beatmap_id
-       WHERE u.played = 1 AND u.country_checked_at IS NULL
-         AND u.ruleset IN (${modes})
-         AND (b.ruleset = u.ruleset OR b.ruleset = 0)
-         AND b.status IN (1, 2, 4)
-         AND EXISTS (
-           SELECT 1 FROM scores s
-           WHERE s.beatmap_id = u.beatmap_id AND s.ruleset = u.ruleset
-             AND datetime(s.ended_at) >= datetime('now', '-2 days'))
-       LIMIT 100`
-    )
-    .all() as { id: number; r: number }[];
-  for (const { id, r } of rows) {
-    try {
-      await lbSweepGate(); // same endpoint budget as the sweeps
-      const top = await getCountryTop(id, "high", rulesetDef(r).apiName);
-      applyCountryCheck(id, top, true, r);
-      logActivity(
-        "country #1",
-        () =>
-          `${mapLabel(id)} · fast-lane check: ${
-            top && top.user_id === config.osuUserId ? "#1 ✓" : "not #1"
-          } (${getStoredCountryCode() ?? "country"})`
-      );
-    } catch (e) {
-      logError(e, `fast-lane country check map ${id}`);
-      if (isCountryAuthError(e)) break;
-    }
-  }
-  } finally {
-    countryLaneBusy = false;
-  }
-}
+import {
+  BELT_MAX,
+  beltHit,
+  beltHits,
+  DEFAULT_RECHECK_HOURS,
+  lbSweepGate,
+  requeueChecksStampedNearScore,
+} from "./shared.js";
 
 /**
  * Applies the result of a country leaderboard check and logs the transitions
@@ -203,6 +104,81 @@ export function applyCountryCheck(
   // a recently notified best may have missed this honor (leaderboard lag):
   // let the Discord module edit the posted message. No-op when unwatched.
   updateBestHonors(beatmapId, ruleset);
+}
+
+/** Delay (hours) before re-checking a held country #1, configurable in the UI. */
+export function getCountryRecheckHours(): number {
+  const v = Number(getState("country_recheck_hours"));
+  return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
+}
+
+/** REQUEUE step: held #1s older than the configured delay, and checks made too soon after a score. */
+export function requeueCountryChecks(): void {
+  getDb()
+    .prepare(
+      `UPDATE beatmap_user SET country_checked_at = NULL
+       WHERE ruleset IN (${sqlIn(getStartedRulesets())}) AND country_first = 1
+         AND country_checked_at < datetime('now', '-' || ? || ' hours')`
+    )
+    .run(getCountryRecheckHours());
+  requeueChecksStampedNearScore("country_checked_at");
+}
+
+/** Country holes: pending checks on maps with a score under 2 days (the
+ * deferred confirm dies with a restart, the 15-min requeue feeds this). */
+let countryLaneBusy = false;
+
+export async function runCountryFastLane(): Promise<void> {
+  if (countryLaneBusy || !isUserConnected()) return;
+  countryLaneBusy = true;
+  try {
+  const modes = sqlIn(getStartedRulesets()); // sqlIn: "IN ()" is a syntax error
+  const rows = getDb()
+    .prepare(
+      `SELECT u.beatmap_id AS id, u.ruleset AS r FROM beatmap_user u
+       JOIN beatmaps b ON b.id = u.beatmap_id
+       WHERE u.played = 1 AND u.country_checked_at IS NULL
+         AND u.ruleset IN (${modes})
+         AND (b.ruleset = u.ruleset OR b.ruleset = 0)
+         AND b.status IN (1, 2, 4)
+         AND EXISTS (
+           SELECT 1 FROM scores s
+           WHERE s.beatmap_id = u.beatmap_id AND s.ruleset = u.ruleset
+             AND datetime(s.ended_at) >= datetime('now', '-2 days'))
+       LIMIT 100`
+    )
+    .all() as { id: number; r: number }[];
+  for (const { id, r } of rows) {
+    try {
+      await lbSweepGate(); // same endpoint budget as the sweeps
+      const top = await getCountryTop(id, "high", rulesetDef(r).apiName);
+      applyCountryCheck(id, top, true, r);
+      logActivity(
+        "country #1",
+        () =>
+          `${mapLabel(id)} · fast-lane check: ${
+            top && top.user_id === config.osuUserId ? "#1 ✓" : "not #1"
+          } (${getStoredCountryCode() ?? "country"})`
+      );
+    } catch (e) {
+      logError(e, `fast-lane country check map ${id}`);
+      if (isCountryAuthError(e)) break;
+    }
+  }
+  } finally {
+    countryLaneBusy = false;
+  }
+}
+
+// ---------- Country leaderboard sweep: my country #1s ----------
+
+let countryWanted = false;
+
+// Manual pause is sticky AND persistent (sync_state): automatic starts (poll
+// auto-resume, 6 h tick, auth callback…) respect it across restarts; only a
+// manual start (force) lifts it.
+function isCountryPaused(): boolean {
+  return getState("country_sweep_paused") === "1";
 }
 
 /**
@@ -303,4 +279,37 @@ export async function runCountrySweep(force = false): Promise<void> {
 export function pauseCountrySweep(): void {
   countryWanted = false;
   setState("country_sweep_paused", "1");
+}
+
+/**
+ * Deferred confirmation after a new score: osu!'s leaderboard can take a
+ * moment to include a fresh submit, so an immediate "not #1" result may be
+ * stale. One re-check ~2 min later catches the propagation lag (without it,
+ * the map would be stamped as checked and never revisited, since the periodic
+ * snipe re-check only targets maps where country_first = 1).
+ */
+const COUNTRY_CONFIRM_DELAY_MS = 2 * 60_000;
+
+export function scheduleCountryConfirm(beatmapId: number, ruleset = 0): void {
+  const t = setTimeout(() => {
+    if (!isUserConnected()) return;
+    getCountryTop(beatmapId, "high", rulesetDef(ruleset).apiName)
+      .then((top) => applyCountryCheck(beatmapId, top, true, ruleset))
+      .catch((e) => logError(e, `deferred country check map ${beatmapId}`));
+  }, COUNTRY_CONFIRM_DELAY_MS);
+  t.unref(); // never keeps the process alive
+}
+
+/** Country checks need a connected account with supporter: once that error
+ * shows up, stop the pass instead of failing on every remaining map. */
+export function isCountryAuthError(e: unknown): boolean {
+  const msg = String(e);
+  return (
+    msg.includes("not connected") ||
+    msg.includes("supporter") ||
+    // oauth endpoint throttled or refresh cooling down: stop the pass, the
+    // periodic tick will retry, iterating the queue would hammer oauth
+    msg.includes("user oauth") ||
+    msg.includes("backing off")
+  );
 }

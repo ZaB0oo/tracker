@@ -1,7 +1,7 @@
 import { getState, setState } from "./db/db.js";
 
 /** Display flags for optional features (UI-only, no data impact). */
-export interface DisplayPrefs {
+interface DisplayPrefs {
   wither: boolean;
   /** Performance tile counts locally estimated pp (unranked mod combos).
    * On by default; off shows the official-pp-only figure. */

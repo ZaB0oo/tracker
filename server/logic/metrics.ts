@@ -7,7 +7,7 @@
 import { keysWhere, poolWhere, type PoolMode } from "./rulesets.js";
 import { PP_SQL } from "./score.js";
 
-export interface Range {
+interface Range {
   min: number | null;
   max: number | null;
 }
@@ -41,7 +41,7 @@ export interface MetricScoreConds {
   hits?: Record<string, Range>;
 }
 
-export interface MetricMapConds {
+interface MetricMapConds {
   srMin: number | null; srMax: number | null;
   yearMin: number | null; yearMax: number | null;
   lenMin: number | null; lenMax: number | null;

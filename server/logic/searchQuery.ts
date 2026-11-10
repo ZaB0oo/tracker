@@ -5,9 +5,9 @@
  * A digits-only leftover also matches a beatmap/beatmapset id directly.
  */
 
-export type SearchOp = "=" | "<" | ">" | "<=" | ">=";
+type SearchOp = "=" | "<" | ">" | "<=" | ">=";
 
-export interface SearchCond {
+interface SearchCond {
   /** canonical key (aliases resolved: stars/sr -> star, len -> length…) */
   key: string;
   op: SearchOp;

@@ -10,7 +10,7 @@
 import { getDb } from "../db/db.js";
 import { getPacks, getPackSets } from "../osu/api.js";
 
-export const PACK_TYPES = [
+const PACK_TYPES = [
   "standard",
   "featured",
   "tournament",
@@ -21,9 +21,6 @@ export const PACK_TYPES = [
 ] as const;
 
 let packsSyncRunning = false;
-export function isPacksSyncRunning(): boolean {
-  return packsSyncRunning;
-}
 
 /** Upserts one page worth of pack headers. */
 function upsertHeaders(

@@ -1,3 +1,4 @@
+/** The payload of GET /api/sync/status: the live status plus the progress counters. */
 import { getActiveRulesets, getDb, getStartedRulesets, getState, sqlIn } from "../db/db.js";
 import { shortModeName } from "../logic/rulesets.js";
 import { getStoredCountryCode, limiter } from "../osu/api.js";

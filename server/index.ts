@@ -10,7 +10,7 @@ import { getCurrentRpm } from "./osu/api.js";
 import { startPpBackfill } from "./osu/ppFill.js";
 import { startSrBackfill } from "./osu/srFill.js";
 import { startPolling } from "./sync/poll.js";
-import { startCatalogRefresh } from "./sync/scheduler.js";
+import { startScheduler } from "./sync/scheduler.js";
 
 // Node kills the process on any unhandled promise rejection: one failing
 // background task (backfill resume, sweep kick-off, …) must not take the
@@ -63,7 +63,7 @@ const server = app.listen(config.port, HOST, () => {
     );
   }
   startPolling();
-  startCatalogRefresh();
+  startScheduler();
   startPpBackfill();
   startSrBackfill();
 });

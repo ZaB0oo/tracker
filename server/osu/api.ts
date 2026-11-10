@@ -105,7 +105,7 @@ async function getToken(): Promise<string> {
   return token.value;
 }
 
-export class NotFoundError extends Error {}
+class NotFoundError extends Error {}
 
 // ---------- User OAuth (authorization code) ----------
 // Required ONLY for country leaderboards (type=country), which require a
@@ -205,7 +205,7 @@ async function getUserToken(): Promise<string> {
 }
 
 /** osu! profile stats used by the share card (subset of GET /me statistics). */
-export interface ProfileStats {
+interface ProfileStats {
   play_count: number;
   play_time: number; // seconds
   total_hits: number;
@@ -317,7 +317,7 @@ export async function fetchUserProfile(mode?: string): Promise<{
 }
 
 /** osu!'s Daily Challenge stats, straight from the profile. */
-export interface DailyChallenge {
+interface DailyChallenge {
   playcount: number;
   daily_current: number;
   daily_best: number;
@@ -606,7 +606,7 @@ export async function getConvertAttrs(
 }
 
 /** Batch beatmap lookup (max 50 ids / request), used for max_combo/SR enrichment. */
-export interface ApiPack {
+interface ApiPack {
   tag: string;
   name: string;
   date?: string;

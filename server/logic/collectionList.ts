@@ -3,7 +3,7 @@
  * in the route so it can be tested without opening a database.
  */
 
-export interface LazerCollection {
+interface LazerCollection {
   name: string;
   count: number;
   /** YYYY-MM-DD */

@@ -3,7 +3,7 @@
  * from dump.ts so it can be unit-tested without opening a database.
  */
 
-export interface DumpDiff {
+interface DumpDiff {
   beatmapId: number;
   setId: number;
   playmode: number;

@@ -1,4 +1,25 @@
 /**
+ * What the country #1 checks and the global position checks have in common.
+ *
+ * A check stamp (`country_checked_at` / `global_checked_at`) doubles as the
+ * queue: NULL means "to check". Each side then works in three steps, run in
+ * this order by the scheduler:
+ *
+ *  1. REQUEUE: null the stamps that deserve a new look (held states older
+ *     than the configured delay, checks made too soon after a fresh score).
+ *  2. FAST LANE: check the data holes directly, at high priority, capped.
+ *     The sweep would reach them too, but behind tens of thousands of
+ *     queued re-checks: a hole must fill within the minute, not tomorrow.
+ *     Only ranked/approved/loved maps: a stray row outside the pool has no
+ *     leaderboard and would read as an eternal hole.
+ *  3. SWEEP: everything else that is queued, at low priority.
+ *
+ * A new catch-up rule extends a fast-lane query or adds a requeue. It never
+ * adds another direct-check pass.
+ */
+import { getDb, getStartedRulesets, sqlIn } from "../../db/db.js";
+
+/**
  * The /beatmaps/{id}/scores endpoints have their OWN, much stricter
  * Cloudflare rule (~15-20 req/min tolerated in practice, on an hour-scale
  * bucket): running the sweeps at the full API rate tripped it every minute,
@@ -48,4 +69,24 @@ export function beltHit(key: string): boolean {
   }
   beltHits.delete(key);
   return false;
+}
+
+/**
+ * REQUEUE rule shared by both sides: a check stamped within 15 min of a score
+ * under 2 days old may predate the leaderboard update, and the deferred
+ * confirmation timer does not survive a restart.
+ */
+export function requeueChecksStampedNearScore(
+  column: "country_checked_at" | "global_checked_at"
+): void {
+  getDb().exec(
+    `UPDATE beatmap_user SET ${column} = NULL
+     WHERE ruleset IN (${sqlIn(getStartedRulesets())})
+       AND ${column} IS NOT NULL AND EXISTS (
+       SELECT 1 FROM scores s
+       WHERE s.beatmap_id = beatmap_user.beatmap_id
+         AND s.ruleset = beatmap_user.ruleset
+         AND datetime(s.ended_at) >= datetime('now', '-2 days')
+         AND datetime(beatmap_user.${column}) <= datetime(s.ended_at, '+15 minutes'))`
+  );
 }

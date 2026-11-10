@@ -1,3 +1,8 @@
+/**
+ * Catalog upkeep: completing the map list (search enumeration, known-sets
+ * list, daily delta), map details, and the manual repairs of the settings.
+ * The API calls themselves live in catalog.ts.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +25,8 @@ import {
   updateCatalogDelta,
   verifyYear,
 } from "./catalog.js";
+import { verifyCatalogFromDump } from "./dump.js";
+import { importPacks } from "./packs.js";
 import {
   logActivity,
   logError,
@@ -29,10 +36,10 @@ import {
   status,
 } from "./status.js";
 
-export const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** Progress callback shared by the enrichment passes. */
-export const enrichProgress = (done: number, total: number) => {
+const enrichProgress = (done: number, total: number) => {
   status.enrich = { done, total };
   logActivity("enrich", `${done}/${total} maps read (max combo, checksum)`);
 };
@@ -72,7 +79,7 @@ export const MIN_EXPECTED_STD_DIFFS = 140_000;
  * must not run then: every set it would look up individually (one request each)
  * is about to arrive from the search, 50 per page.
  */
-export function catalogIncomplete(): boolean {
+function catalogIncomplete(): boolean {
   const cat = catalogRulesets();
   if (cat.length === 0) return true; // nothing started: nothing to catch up on
   if (cat.some((m) => m !== 0 && getState(`catalog_done_m${m}`) !== "1"))
@@ -398,7 +405,6 @@ export async function verifyYearAndBackfill(year: number) {
 
 /** Opt-in import of the official pack definitions, with sync-bar visibility. */
 export async function runPacksImport(): Promise<number> {
-  const { importPacks } = await import("./packs.js");
   maintenanceTasks.add("packs import");
   try {
     const n = await importPacks((m) => {
@@ -417,7 +423,6 @@ export async function runPacksImport(): Promise<number> {
 
 /** Catalog verification vs a data.ppy.sh dump file, with sync-bar visibility. */
 export async function runDumpVerify(path: string, modes?: number[]): Promise<string> {
-  const { verifyCatalogFromDump } = await import("./dump.js");
   maintenanceTasks.add("dump verification");
   try {
     const g = await verifyCatalogFromDump(

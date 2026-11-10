@@ -1,3 +1,7 @@
+/**
+ * New scores: reads the user's recent plays, stores the passes, and for each
+ * new best checks the leaderboards at once and notifies.
+ */
 import { config } from "../config.js";
 import { getDb, getStartedRulesets, getState, setState, sqlIn } from "../db/db.js";
 import { saveScores } from "../logic/repo.js";
@@ -38,8 +42,6 @@ import {
   running,
   status,
 } from "./status.js";
-
-export let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 // ---------- Polling (high priority) ----------
 
@@ -402,6 +404,8 @@ function getPollMs(): number {
   const v = Number(getState("poll_interval_seconds"));
   return (Number.isFinite(v) && v >= 10 ? v : config.pollIntervalSeconds) * 1000;
 }
+
+let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startPolling(): void {
   if (pollTimer) return;

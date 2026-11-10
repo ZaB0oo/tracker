@@ -19,7 +19,7 @@ function sanitized(p: MetricParams): MetricParams {
   return { ...p, ruleset: parseRulesetParam(p.ruleset) };
 }
 
-export interface MetricResult {
+interface MetricResult {
   count: number;
   /** denominator for "total" mode: maps matching the map conditions, or, on
    * a countdown metric, the highest count the replay ever reached */
