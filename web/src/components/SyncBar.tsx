@@ -1,18 +1,13 @@
-import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  fetchAuthStatus,
-  fetchSyncStatus,
-  postClearErrors,
-  postLogout,
-  postSync,
-} from "../api";
-import { AdvancedSettings } from "./AdvancedSettings";
-import { OverlayConfig } from "./OverlayConfig";
-import { ShareCard } from "./ShareCard";
+import { useState } from "react";
+import { fetchAuthStatus, postLogout } from "../api/account";
+import { fetchSyncStatus, postClearErrors, postSync } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../country";
 import { fmtNum, fmtTime } from "../format";
 import type { PoolMode } from "../types";
+import { AdvancedSettings } from "./AdvancedSettings";
+import { OverlayConfig } from "./OverlayConfig";
+import { ShareCard } from "./ShareCard";
 
 
 /** Labels + toasts per action (start / result). `lbl` = "#1 FR", "#1 US"… */

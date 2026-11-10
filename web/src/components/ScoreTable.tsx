@@ -1,16 +1,16 @@
-import { useMemo, useRef, useState } from "react";
-import { mapUrl, rulesetStatFields } from "../rulesets";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { fetchTable } from "../api";
-import { displayGrade } from "../format";
+import { useMemo, useRef, useState } from "react";
+import { fetchTable } from "../api/maps";
+import type { SortSpec } from "../App";
 import { firstPlaceLabel, useCountryCode } from "../country";
 import { ctxMenuStyle } from "../ctxmenu";
+import { displayGrade } from "../format";
+import { mapUrl, rulesetStatFields } from "../rulesets";
+import { FC_LABELS, type Filters, STATUS_LABELS, type TableRow } from "../types";
 import { GradeBadge } from "./GradeBadge";
 import { MedalIcon } from "./Icons";
-import { FC_LABELS, STATUS_LABELS, type Filters, type TableRow } from "../types";
 import { MapModal } from "./MapModal";
-import type { SortSpec } from "../App";
 
 const PAGE = 200;
 

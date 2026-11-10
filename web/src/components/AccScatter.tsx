@@ -1,17 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { PanelSkeleton } from "./Skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { fetchMapNames, fetchScatter, type DashScope, type ScatterPoint } from "../api";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { fetchMapNames, fetchScatter, type ScatterPoint } from "../api/dashboard";
+import type { DashScope } from "../api/scope";
 import { fmtNum } from "../format";
+import { ACC_FLOOR, makeInView, niceStep, scatterExtent, type Zoom } from "../lib/scatterMath";
 import { FC_LABELS, GRADE_ORDER, type PoolMode } from "../types";
 import { MapModal } from "./MapModal";
-import {
-  ACC_FLOOR,
-  makeInView,
-  niceStep,
-  scatterExtent,
-  type Zoom,
-} from "../lib/scatterMath";
+import { PanelSkeleton } from "./Skeleton";
 
 // logical drawing space: the canvas is sized to the element's real width at
 // devicePixelRatio, so the dots stay crisp at any panel width

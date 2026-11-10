@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchSyncStatus } from "../api";
+import { fetchSyncStatus } from "../api/sync";
 import { fmtTime } from "../format";
 
 /**

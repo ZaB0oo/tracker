@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  type DashScope,
   fetchSnapshot,
   fetchStats,
   fetchTimeline,
   type Snapshot,
   type SnapshotBucket,
-} from "../api";
+} from "../api/dashboard";
+import type { DashScope } from "../api/scope";
 import { firstPlaceLabel, useCountryCode } from "../country";
 import { displayGrade, fmtNum } from "../format";
 import { getLocal } from "../lib/storage";

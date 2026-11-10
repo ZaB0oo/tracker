@@ -1,19 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { mapUrl } from "../rulesets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import {
   deleteMetric,
-  fetchMetrics,
   fetchMetricPpTop,
-  postMetricDiscord,
-  reorderMetrics,
+  fetchMetrics,
   type Metric,
   type MetricBreakdown,
-} from "../api";
+  postMetricDiscord,
+  reorderMetrics,
+} from "../api/metrics";
 import { ctxMenuStyle } from "../ctxmenu";
-import type { PoolMode } from "../types";
 import { appConfirm } from "../dialogs";
 import { displayGrade, fmtCompact, fmtDate, fmtNum } from "../format";
+import { mapUrl } from "../rulesets";
+import type { PoolMode } from "../types";
 import { EvoChart } from "./EvoChart";
 import { GradeBadge } from "./GradeBadge";
 import { MissingIcon } from "./Icons";

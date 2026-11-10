@@ -1,20 +1,18 @@
-import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import {
   fetchSettings,
   postDiscordTest,
   postDiscordTestBest,
   postImportDb,
   postSettings,
-  postImportAny,
-  postSync,
-  postVerifyDump,
-} from "../api";
-import { RULESET_NAMES } from "../rulesets";
+} from "../api/settings";
+import { postImportAny, postSync, postVerifyDump } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../country";
 import { appConfirm } from "../dialogs";
-import { DiscordEditor } from "./DiscordEditor";
+import { RULESET_NAMES } from "../rulesets";
 import { useEscape } from "../useEscape";
+import { DiscordEditor } from "./DiscordEditor";
 
 // Electron bridge (desktop/preload.cjs): native file picker + dialogs.
 // Absent in a plain browser, built-ins are used instead.

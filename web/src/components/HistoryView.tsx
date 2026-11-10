@@ -1,13 +1,18 @@
-import { useState } from "react";
-import { mapUrl } from "../rulesets";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { fetchClears, fetchCountryHistory, fetchGlobalHistory, type CountryFilter } from "../api";
+import { useState } from "react";
+import {
+  type CountryFilter,
+  fetchClears,
+  fetchCountryHistory,
+  fetchGlobalHistory,
+} from "../api/history";
 import { firstPlaceLabel, useCountryCode } from "../country";
 import { ctxMenuStyle } from "../ctxmenu";
 import { displayGrade, fmtDateTime, fmtNum } from "../format";
+import { mapUrl } from "../rulesets";
+import { FC_LABELS } from "../types";
 import { GradeBadge } from "./GradeBadge";
 import { MapModal } from "./MapModal";
-import { FC_LABELS } from "../types";
 
 /** Shared placeholder: the three history tabs page over big tables. */
 function HistorySkeleton() {

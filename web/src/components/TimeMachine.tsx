@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { TimelinePoint } from "../api";
+import type { TimelinePoint } from "../api/dashboard";
 
 /**
  * Time machine slider bar. The dashboard owns the timeline data and the

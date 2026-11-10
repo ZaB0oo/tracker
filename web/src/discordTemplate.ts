@@ -1,4 +1,4 @@
-import type { DiscordTemplate } from "./api";
+import type { DiscordTemplate } from "./api/settings";
 
 /**
  * Client-side twin of the server's template engine (server/notify/discord.ts,

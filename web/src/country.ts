@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchAuthStatus } from "./api";
+import { fetchAuthStatus } from "./api/account";
 
 /**
  * Country code of the connected osu! account (e.g. "FR", "US"), or null when

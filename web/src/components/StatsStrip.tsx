@@ -1,11 +1,14 @@
-import { StripSkeleton } from "./Skeleton";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchAuthStatus, fetchRecords, fetchSessions, type DashScope } from "../api";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { fetchAuthStatus } from "../api/account";
+import { fetchRecords } from "../api/dashboard";
+import type { DashScope } from "../api/scope";
+import { fetchSessions } from "../api/sessions";
 import { fmtNum } from "../format";
-import type { PoolMode } from "../types";
 import { useDisplayPrefs } from "../prefs";
+import type { PoolMode } from "../types";
 import { witherLevel, witherXpTotal } from "../wither";
+import { StripSkeleton } from "./Skeleton";
 
 const mmss = (s: number) =>
   `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;

@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import type { TimelinePoint } from "../api";
+import type { TimelinePoint } from "../api/dashboard";
 import { fmtCompact, fmtDate, fmtNum } from "../format";
 
 // logical drawing space, scaled by the SVG viewBox

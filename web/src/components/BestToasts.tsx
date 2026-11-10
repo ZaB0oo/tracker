@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchSyncStatus } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { fetchSyncStatus } from "../api/sync";
 import type { SyncStatus } from "../types";
 
 type Best = SyncStatus["bests"][number];

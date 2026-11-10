@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { memo, useState } from "react";
-import { type DashScope, fetchSkillCurve } from "../api";
+import { fetchSkillCurve } from "../api/dashboard";
+import type { DashScope } from "../api/scope";
 import { fmtNum } from "../format";
 import { tipPos } from "../lib/chart";
 import { useDisplayPrefs } from "../prefs";

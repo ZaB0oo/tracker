@@ -1,16 +1,11 @@
-import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  fetchOverlayMetrics,
-  fetchOverlayStats,
-  fetchSyncStatus,
-  type OverlayStats,
-} from "../api";
+import { useEffect, useRef, useState } from "react";
+import { fetchOverlayMetrics, fetchOverlayStats, type OverlayStats } from "../api/overlay";
+import { fetchSyncStatus } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../country";
-import { GradeBadge } from "./GradeBadge";
-// OBS overlay => English text, numbers in en-US format.
 import { fmtCompact, fmtNum } from "../format";
 import { GRADE_ORDER, type PoolMode } from "../types";
+import { GradeBadge } from "./GradeBadge";
 
 // Custom metric ids from the ?metrics= query param (chosen in the configurator)
 const METRIC_IDS = (new URLSearchParams(window.location.search).get("metrics") ?? "")

@@ -1,13 +1,12 @@
-import { memo, useEffect, useMemo, useState } from "react";
-import { PanelSkeleton } from "./Skeleton";
 import { useQuery } from "@tanstack/react-query";
+import { memo, useEffect, useMemo, useState } from "react";
+import type { DashScope } from "../api/scope";
 import {
   fetchSessions,
   fetchSessionScores,
-  type DashScope,
   type SessionEntry,
   type SessionScore,
-} from "../api";
+} from "../api/sessions";
 import { ctxMenuStyle } from "../ctxmenu";
 import { displayGrade, fmtCompact, fmtDate, fmtNum, fmtTime } from "../format";
 import { getLocal } from "../lib/storage";
@@ -16,6 +15,7 @@ import { FC_LABELS, GRADE_ORDER, type PoolMode } from "../types";
 import { GradeBadge } from "./GradeBadge";
 import { MapModal } from "./MapModal";
 import { PlayScatter } from "./PlayScatter";
+import { PanelSkeleton } from "./Skeleton";
 
 /** "1h07" / "23m" from seconds */
 const dur = (sec: number) => {

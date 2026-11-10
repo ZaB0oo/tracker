@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchSettings, type DisplayPrefs } from "./api";
+import { type DisplayPrefs, fetchSettings } from "./api/settings";
 
 const DEFAULTS: DisplayPrefs = { wither: false, estPerf: true };
 

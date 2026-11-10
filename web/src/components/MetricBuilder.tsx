@@ -1,20 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_METRIC_PARAMS,
   fetchFilterBounds,
+  type MetricBreakdown,
+  type MetricParams,
   postMetric,
   previewMetric,
   putMetric,
-  type MetricBreakdown,
-  type MetricParams,
   type Range,
-} from "../api";
+} from "../api/metrics";
 import { displayGrade, fmtNum } from "../format";
-import { RULESET_HIT_FIELDS, RULESET_MOD_GROUPS, RULESET_NAMES, rulesetStatFields } from "../rulesets";
+import {
+  RULESET_HIT_FIELDS,
+  RULESET_MOD_GROUPS,
+  RULESET_NAMES,
+  rulesetStatFields,
+} from "../rulesets";
 import { useEscape } from "../useEscape";
-import { PoolSeg } from "./PoolSeg";
 import { KeysChips } from "./KeysChips";
+import { PoolSeg } from "./PoolSeg";
 // count fields: [label, path in score.counts]
 const COUNT_FIELDS: { key: keyof MetricParams["score"]["counts"]; label: string }[] = [
   { key: "n100", label: "100s" },

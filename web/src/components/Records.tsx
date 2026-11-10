@@ -1,12 +1,13 @@
-import { memo, useState } from "react";
-import { PanelSkeleton } from "./Skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { fetchRecords, type DashScope, type RecordEntry } from "../api";
+import { memo, useState } from "react";
+import { fetchRecords, type RecordEntry } from "../api/dashboard";
+import type { DashScope } from "../api/scope";
 import { ctxMenuStyle } from "../ctxmenu";
 import { fmtDate, fmtNum } from "../format";
 import { mapUrl } from "../rulesets";
 import type { PoolMode } from "../types";
 import { MapModal } from "./MapModal";
+import { PanelSkeleton } from "./Skeleton";
 
 const cover = (setId: number) =>
   `https://assets.ppy.sh/beatmaps/${setId}/covers/card.jpg`;

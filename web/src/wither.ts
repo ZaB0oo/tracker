@@ -1,4 +1,4 @@
-import type { ProfileStats } from "./api";
+import type { ProfileStats } from "./api/account";
 
 /**
  * "Wither level", the level rework proposal from ppy/osu#17124 (revised):

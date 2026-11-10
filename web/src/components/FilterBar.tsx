@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
-import { firstPlaceLabel, useCountryCode } from "../country";
 import {
   collectionExportUrl,
   fetchLazerCollections,
   fetchLazerImportStatus,
-  lazerImport,
   type LazerCollection,
-} from "../api";
-import { RULESET_HIT_FIELDS, rulesetStatFields } from "../rulesets";
+  lazerImport,
+} from "../api/maps";
+import { firstPlaceLabel, useCountryCode } from "../country";
+import { appAlert } from "../dialogs";
 import { displayGrade } from "../format";
 import { getLocal } from "../lib/storage";
-import { DEFAULT_FILTERS, GRADE_ORDER, type Filters, type PoolMode } from "../types";
-import { NamePrompt } from "./NamePrompt";
+import { RULESET_HIT_FIELDS, rulesetStatFields } from "../rulesets";
+import { DEFAULT_FILTERS, type Filters, GRADE_ORDER } from "../types";
 import { KeysChips } from "./KeysChips";
+import { NamePrompt } from "./NamePrompt";
 import { PoolSeg } from "./PoolSeg";
-import { appAlert } from "../dialogs";
 const FC_OPTS = [
   { v: "0", label: "PFC" },
   { v: "1", label: "FC" },

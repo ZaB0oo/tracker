@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SessionScore } from "../api";
+import type { SessionScore } from "../api/sessions";
 import { fmtNum, fmtTime } from "../format";
 
 const hm = (iso: string) => fmtTime(iso).slice(0, 5);

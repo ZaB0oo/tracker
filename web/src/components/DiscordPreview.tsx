@@ -1,4 +1,4 @@
-import type { DiscordSample, DiscordTemplate } from "../api";
+import type { DiscordSample, DiscordTemplate } from "../api/settings";
 import { renderTemplate } from "../discordTemplate";
 
 /**

@@ -1,22 +1,18 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type DiscordTemplate, fetchDiscordSample, postSettings } from "../api/settings";
+import { firstPlaceLabel, useCountryCode } from "../country";
 import {
-  fetchDiscordSample,
-  postSettings,
-  type DiscordTemplate,
-} from "../api";
-import {
+  type Chip,
+  PALETTE_GROUPS,
   parseBody,
   parseLine,
+  PLACEHOLDERS,
+  type Segment,
   serializeBody,
   serializeLine,
-  PALETTE_GROUPS,
-  PLACEHOLDERS,
-  type Chip,
-  type Segment,
 } from "../discordTemplate";
-import { firstPlaceLabel, useCountryCode } from "../country";
 import { useEscape } from "../useEscape";
 import { DiscordPreview, relTime } from "./DiscordPreview";
 

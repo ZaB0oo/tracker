@@ -1,15 +1,15 @@
-import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchAuthStatus, fetchProfileImages, fetchStats } from "../api";
-import { RULESET_NAMES, modeIcon } from "../rulesets";
-import type { PoolMode } from "../types";
+import { useRef } from "react";
+import { fetchAuthStatus, fetchProfileImages } from "../api/account";
+import { fetchStats } from "../api/dashboard";
 import { useCountryCode } from "../country";
-import { useDisplayPrefs } from "../prefs";
-import { gradeDataUrl } from "./GradeBadge";
 import { fmtNum } from "../format";
-import { GRADE_ORDER } from "../types";
+import { useDisplayPrefs } from "../prefs";
+import { modeIcon, RULESET_NAMES } from "../rulesets";
+import { GRADE_ORDER, type PoolMode } from "../types";
 import { useEscape } from "../useEscape";
 import { witherLevel, witherXpTotal } from "../wither";
+import { gradeDataUrl } from "./GradeBadge";
 
 // Layout constants (SVG units), mirrors the reference card:
 // banner header, then 3 big stats, 5 mid stats, 4 wide stats, 8 grade badges.

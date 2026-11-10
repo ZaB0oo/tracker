@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchMetrics } from "../api";
+import { useState } from "react";
+import { fetchMetrics } from "../api/metrics";
 import type { PoolMode } from "../types";
+import { useEscape } from "../useEscape";
 import { KeysChips } from "./KeysChips";
 import { PoolSeg } from "./PoolSeg";
-import { useEscape } from "../useEscape";
 
 // Per-section items: hidden entries are encoded as "section.item" in ?hide=
 // (a bare "section" hides the whole row).

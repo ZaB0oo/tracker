@@ -1,13 +1,13 @@
-import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { mapUrl, rulesetStatFields } from "../rulesets";
-import { fetchMapDetail } from "../api";
+import { useMemo, useState } from "react";
+import { fetchMapDetail } from "../api/maps";
 import { firstPlaceLabel, useCountryCode } from "../country";
+import { displayGrade, effPp, fmtDate, fmtDateTime, fmtNum, ppText } from "../format";
+import { mapUrl, rulesetStatFields } from "../rulesets";
+import { FC_LABELS, type MapDetail, STATUS_LABELS } from "../types";
+import { useEscape } from "../useEscape";
 import { GradeBadge } from "./GradeBadge";
 import { MedalIcon } from "./Icons";
-import { displayGrade, effPp, fmtDate, fmtDateTime, fmtNum, ppText } from "../format";
-import { FC_LABELS, STATUS_LABELS, type MapDetail } from "../types";
-import { useEscape } from "../useEscape";
 import { ScoreCard } from "./ScoreCard";
 
 const mmss = (s: number | null) =>
