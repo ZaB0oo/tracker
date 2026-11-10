@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { catalogRulesets, getDb, getState } from "../db/db.js";
+import { getDb, getState } from "../db/db.js";
+import { catalogRulesets } from "../db/trackedRulesets.js";
 import {
   poolGrowth,
   seedCounts,

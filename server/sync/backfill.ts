@@ -3,7 +3,8 @@
  * its `fetched_at` is stamped, so the import resumes where it stopped.
  */
 import { config } from "../config.js";
-import { getDb, getStartedRulesets, getState, setState, sqlIn } from "../db/db.js";
+import { getDb, getState, setState } from "../db/db.js";
+import { getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { findStaleMultipliers } from "../logic/modMultiplier.js";
 import { markFetchedEmpty, recomputeFcForMap, refreshBest, saveScores } from "../logic/repo.js";
 import { rulesetDef, shortModeName } from "../logic/rulesets.js";

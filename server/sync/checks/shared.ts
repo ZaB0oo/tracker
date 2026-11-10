@@ -17,7 +17,8 @@
  * A new catch-up rule extends a fast-lane query or adds a requeue. It never
  * adds another direct-check pass.
  */
-import { getDb, getStartedRulesets, sqlIn } from "../../db/db.js";
+import { getDb } from "../../db/db.js";
+import { getStartedRulesets, sqlIn } from "../../db/trackedRulesets.js";
 
 /**
  * The /beatmaps/{id}/scores endpoints have their OWN, much stricter

@@ -3,7 +3,8 @@
  * new best checks the leaderboards at once and notifies.
  */
 import { config } from "../config.js";
-import { getDb, getStartedRulesets, getState, setState, sqlIn } from "../db/db.js";
+import { getDb, getState, setState } from "../db/db.js";
+import { getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { saveScores } from "../logic/repo.js";
 import { rulesetDef } from "../logic/rulesets.js";
 import { srMods, srModsKey } from "../logic/score.js";

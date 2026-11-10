@@ -6,15 +6,8 @@
  * max_combo and up-to-date star ratings.
  */
 import { config } from "../config.js";
-import {
-  catalogRulesets,
-  getDb,
-  getStartedRulesets,
-  getState,
-  setState,
-  sqlIn,
-  transaction,
-} from "../db/db.js";
+import { getDb, getState, setState, transaction } from "../db/db.js";
+import { catalogRulesets, getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { poolGrowth, poolWhere, shortModeName } from "../logic/rulesets.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
 import { getBeatmapsByIds, getBeatmapsetById, limiter, searchBeatmapsets } from "../osu/api.js";

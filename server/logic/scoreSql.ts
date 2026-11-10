@@ -2,7 +2,8 @@
  * Shared SQL expression builders (required aliases: b = beatmaps, s = best
  * score, u = beatmap_user) + the auto-calibrated skill curve.
  */
-import { getDb, getStartedRulesets } from "../db/db.js";
+import { getDb } from "../db/db.js";
+import { getStartedRulesets } from "../db/trackedRulesets.js";
 import { CURVE_STEPS, type CurveBucket, fitSkillCurve } from "./skillCurve.js";
 import { witherSql as witherSqlRaw } from "./wither.js";
 

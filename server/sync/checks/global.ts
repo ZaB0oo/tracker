@@ -4,7 +4,8 @@
  * Pipeline described in shared.ts.
  */
 import { config } from "../../config.js";
-import { getDb, getStartedRulesets, getState, sqlIn } from "../../db/db.js";
+import { getDb, getState } from "../../db/db.js";
+import { getStartedRulesets, sqlIn } from "../../db/trackedRulesets.js";
 import { rulesetDef } from "../../logic/rulesets.js";
 import { bumpScoresVersion } from "../../logic/scoreSql.js";
 import { updateBestHonors } from "../../notify/bestPosts.js";

@@ -11,7 +11,8 @@
  * and the daily delta its timestamp.
  */
 import { config } from "../config.js";
-import { getDb, getStartedRulesets, getState } from "../db/db.js";
+import { getDb, getState } from "../db/db.js";
+import { getStartedRulesets } from "../db/trackedRulesets.js";
 import { isUserConnected } from "../osu/api.js";
 import {
   fillConvertAttrs,

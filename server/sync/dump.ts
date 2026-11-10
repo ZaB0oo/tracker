@@ -13,7 +13,8 @@
  * osu_beatmaps.sql (faster: pure-JS bzip2 is slow on multi-GB archives).
  */
 import fs from "node:fs";
-import { getDb, getStartedRulesets } from "../db/db.js";
+import { getDb } from "../db/db.js";
+import { getStartedRulesets } from "../db/trackedRulesets.js";
 import { poolGrowth, rulesetDef } from "../logic/rulesets.js";
 import { importOneSet, poolCounts } from "./catalog.js";
 import { parseOsuBeatmapsSql } from "./dumpParse.js";

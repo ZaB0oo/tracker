@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { config } from "../config.js";
-import { getActiveRulesets, getDb, getStartedRulesets, setState, sqlIn } from "../db/db.js";
+import { getDb, setState } from "../db/db.js";
+import { getActiveRulesets, getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { isLoopback } from "../guards.js";
 import { saveScores } from "../logic/repo.js";
 import { packSeedCounts, rulesetDef } from "../logic/rulesets.js";
