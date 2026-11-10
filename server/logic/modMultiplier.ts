@@ -60,6 +60,39 @@ function parseMods(json: string): { acronym?: string; settings?: unknown }[] {
 }
 
 /**
+ * Scores whose multiplier disagrees with the median of their mods combination:
+ * osu! recomputed them after we stored them, and a stored score is not re-read
+ * on its own. Combinations that really vary (DA) are flagged too, re-reading
+ * those changes nothing.
+ */
+export function findStaleMultipliers(
+  db: DatabaseSync
+): { id: number; beatmap_id: number; ruleset: number }[] {
+  const rows = db
+    .prepare(
+      `SELECT id, beatmap_id, ruleset, mods,
+              CAST(total_score AS REAL) / nomod_score AS ratio
+       FROM scores
+       WHERE nomod_score > 0`
+    )
+    .all() as { id: number; beatmap_id: number; ruleset: number; mods: string; ratio: number }[];
+  const byMods = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const list = byMods.get(r.mods);
+    if (list) list.push(r);
+    else byMods.set(r.mods, [r]);
+  }
+  const stale: { id: number; beatmap_id: number; ruleset: number }[] = [];
+  for (const list of byMods.values()) {
+    const sorted = list.map((r) => r.ratio).sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    for (const { id, beatmap_id, ruleset, ratio } of list)
+      if (Math.abs(ratio - median) > SAME) stale.push({ id, beatmap_id, ruleset });
+  }
+  return stale;
+}
+
+/**
  * Multiplier for a mods JSON, or null when it cannot be known without guessing.
  * `direct` is the value the API allowed us to compute for that very score and
  * always wins.

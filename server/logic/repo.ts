@@ -59,7 +59,9 @@ export function saveScores(
       rank = excluded.rank,
       fc_state = excluded.fc_state,
       raw = excluded.raw,
-      nomod_score = excluded.nomod_score
+      nomod_score = excluded.nomod_score,
+      -- COALESCE: a score without a direct value keeps the one it learned
+      mod_multiplier = COALESCE(excluded.mod_multiplier, scores.mod_multiplier)
   `);
 
   const existsStmt = db.prepare("SELECT 1 FROM scores WHERE id = ?");

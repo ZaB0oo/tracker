@@ -1,5 +1,17 @@
+import { createRequire } from "node:module";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { multiplierFor, type MultiplierIndex } from "../logic/modMultiplier.js";
+import {
+  findStaleMultipliers,
+  multiplierFor,
+  type MultiplierIndex,
+} from "../logic/modMultiplier.js";
+
+// vitest's resolver does not know the node:sqlite builtin yet: load it
+// through Node directly (same as twins.test.ts)
+const { DatabaseSync: Db } = createRequire(import.meta.url)("node:sqlite") as {
+  DatabaseSync: new (p: string) => DatabaseSync;
+};
 
 const idx = (
   byCombo: [string, number][] = [],
@@ -43,5 +55,40 @@ describe("multiplierFor", () => {
         idx([], [["DT", 1.2]])
       )
     ).toBeNull();
+  });
+});
+
+describe("findStaleMultipliers", () => {
+  const run = (rows: [number, string, number, number | null][]) => {
+    const db = new Db(":memory:");
+    db.exec(
+      "CREATE TABLE scores (id INTEGER PRIMARY KEY, beatmap_id INTEGER, ruleset INTEGER, mods TEXT, total_score INTEGER, nomod_score INTEGER)"
+    );
+    const ins = db.prepare("INSERT INTO scores VALUES (?, 7, 0, ?, ?, ?)");
+    for (const r of rows) ins.run(...r);
+    return findStaleMultipliers(db).map((s) => s.id);
+  };
+
+  it("flags only the score away from its combination's median", () => {
+    const hrdt = j([{ acronym: "HR" }, { acronym: "DT", settings: { speed_change: 2 } }]);
+    expect(
+      run([
+        [1, hrdt, 1580500, 1000000],
+        [2, hrdt, 1580000, 1000000],
+        [3, hrdt, 1272000, 1000000], // not recomputed yet
+        [4, j([{ acronym: "DT" }]), 1200000, 1000000], // other combination
+        [5, hrdt, 900000, null], // nothing to divide by
+      ])
+    ).toEqual([3]);
+  });
+
+  it("leaves a noisy but constant combination alone", () => {
+    const dt = j([{ acronym: "DT" }]);
+    expect(
+      run([
+        [1, dt, 1200000, 1000000],
+        [2, dt, 1201000, 1000000],
+      ])
+    ).toEqual([]);
   });
 });

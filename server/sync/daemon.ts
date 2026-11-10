@@ -30,11 +30,13 @@ import {
   getStoredProfile,
   profileKey,
   refreshStoredProfile,
+  getScoreById,
   getUserBeatmapScores,
   isUserConnected,
   limiter,
 } from "../osu/api.js";
 import { markFetchedEmpty, recomputeFcForMap, saveScores, refreshBest } from "../logic/repo.js";
+import { findStaleMultipliers } from "../logic/modMultiplier.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
 import type { SoloScore } from "../osu/types.js";
 import {
@@ -1294,6 +1296,7 @@ export function startCatalogRefresh(): void {
       // 3) SWEEP: the low-priority background queue does the rest.
       // Never-fetched maps are healed first so their checks exist at all.
       await healNeverFetchedMaps().catch((e) => logError(e, "never-fetched heal"));
+      void refreshStaleMultipliers().catch((e) => logError(e, "stale multipliers"));
       if (isUserConnected()) {
         const cdb = getDb();
         // stale held #1s: back into the queue after the configured delay
@@ -1559,6 +1562,30 @@ export async function runGlobalFastLane(fullHoles = true): Promise<void> {
   } finally {
     globalLaneBusy = false;
   }
+}
+
+/**
+ * One-shot (state key): re-reads the scores osu! recomputed after we stored
+ * them, by id because the per-map endpoint only returns the best of each mod
+ * combination. Tried once per launch; bumping the key re-runs it.
+ * ponytail: a null also means "deleted on osu!", so an outage in the middle of
+ * the run leaves the rest stale. Only a run that read nothing is retried.
+ */
+let staleMultipliersTried = false;
+export async function refreshStaleMultipliers(): Promise<void> {
+  const KEY = "mult_stale_refresh";
+  if (staleMultipliersTried || getState(KEY) === "v1") return;
+  staleMultipliersTried = true;
+  const stale = findStaleMultipliers(getDb());
+  let read = 0;
+  for (const { id, beatmap_id, ruleset } of stale) {
+    const score = await getScoreById(id, "low");
+    if (!score) continue;
+    saveScores(beatmap_id, [score], { markFetched: false, ruleset });
+    read++;
+  }
+  if (read > 0 || stale.length === 0) setState(KEY, "v1");
+  if (read > 0) logActivity("scores", `${read} score(s) re-read: multiplier out of line`);
 }
 
 /**
