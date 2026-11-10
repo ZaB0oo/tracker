@@ -5,17 +5,20 @@
  * follow-up enrichment pass via `/beatmaps?ids[]=` (50/req) fills in
  * max_combo and up-to-date star ratings.
  */
-import { catalogRulesets, getDb, getStartedRulesets, setState, getState, sqlIn, transaction } from "../db/db.js";
 import { config } from "../config.js";
 import {
-  getBeatmapsByIds,
-  getBeatmapsetById,
-  limiter,
-  searchBeatmapsets,
-} from "../osu/api.js";
-import { RetryableError } from "../osu/rateLimiter.js";
+  catalogRulesets,
+  getDb,
+  getStartedRulesets,
+  getState,
+  setState,
+  sqlIn,
+  transaction,
+} from "../db/db.js";
 import { poolGrowth, poolWhere, shortModeName } from "../logic/rulesets.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
+import { getBeatmapsByIds, getBeatmapsetById, limiter, searchBeatmapsets } from "../osu/api.js";
+import { RetryableError } from "../osu/rateLimiter.js";
 import type { ApiBeatmap, ApiBeatmapset } from "../osu/types.js";
 
 const KEEP_STATUSES = new Set([1, 2, 4]); // ranked, approved, loved

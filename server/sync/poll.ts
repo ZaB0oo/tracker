@@ -7,12 +7,9 @@ import { getDb, getStartedRulesets, getState, setState, sqlIn } from "../db/db.j
 import { saveScores } from "../logic/repo.js";
 import { rulesetDef } from "../logic/rulesets.js";
 import { srMods, srModsKey } from "../logic/score.js";
-import {
-  type BestEvent,
-  getDiscordSettings,
-  notifyBests,
-  notifyMetricMilestones,
-} from "../notify/discord.js";
+import { type BestEvent, notifyBests } from "../notify/bestPosts.js";
+import { notifyMetricMilestones } from "../notify/metricPosts.js";
+import { getDiscordSettings } from "../notify/webhooks.js";
 import {
   getBeatmapsByIds,
   getCountryTopScores,

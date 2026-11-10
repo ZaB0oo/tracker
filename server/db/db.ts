@@ -2,20 +2,16 @@
  * SQLite via node:sqlite (built into Node >= 22.13): no native dependency to
  * compile, works everywhere (Windows included) with just `npm install`.
  */
-import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
-import {
-  DEFAULT_MAP_CONDS,
-  DEFAULT_SCORE_CONDS,
-  type MetricParams,
-} from "../logic/metrics.js";
+import { DEFAULT_MAP_CONDS, DEFAULT_SCORE_CONDS, type MetricParams } from "../logic/metrics.js";
 import { backfillModMultipliers } from "../logic/modMultiplier.js";
-import { RATE_SQL } from "../logic/score.js";
 import { withConvertSource } from "../logic/rulesets.js";
+import { RATE_SQL } from "../logic/score.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

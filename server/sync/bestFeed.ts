@@ -1,6 +1,6 @@
 /** New bests of the last minutes, for the toasts of the web UI. */
 import { getDb } from "../db/db.js";
-import type { BestEvent } from "../notify/discord.js";
+import type { BestEvent } from "../notify/bestPosts.js";
 import { logError } from "./status.js";
 
 /**

@@ -4,7 +4,7 @@
  * SQLite JSON functions for mods and hit counts), so everything stays fast.
  */
 
-import { keysWhere, poolWhere, type PoolMode } from "./rulesets.js";
+import { keysWhere, type PoolMode, poolWhere } from "./rulesets.js";
 import { PP_SQL } from "./score.js";
 
 interface Range {

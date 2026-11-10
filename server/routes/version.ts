@@ -1,5 +1,5 @@
-import { Router } from "express";
 import { readFileSync } from "node:fs";
+import { Router } from "express";
 
 /**
  * Single source of truth: the root package.json version (also what

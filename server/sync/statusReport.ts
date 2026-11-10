@@ -2,11 +2,11 @@
 import { getActiveRulesets, getDb, getStartedRulesets, getState, sqlIn } from "../db/db.js";
 import { shortModeName } from "../logic/rulesets.js";
 import { getStoredCountryCode, limiter } from "../osu/api.js";
-import { bestFeed, BestFeedEntry } from "./bestFeed.js";
+import { bestFeed, type BestFeedEntry } from "./bestFeed.js";
 import { currentEnumMode } from "./catalog.js";
 import {
   backfillPass,
-  DaemonStatus,
+  type DaemonStatus,
   isBackfillModePaused,
   isGlobalTrackingEnabled,
   maintenanceTasks,

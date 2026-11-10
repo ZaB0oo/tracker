@@ -1,7 +1,7 @@
 import { getDb, getState, setState, transaction } from "../db/db.js";
 import type { SoloScore } from "../osu/types.js";
+import { buildMultiplierIndex, multiplierFor, type MultiplierIndex } from "./modMultiplier.js";
 import { computeFcState, computeRate } from "./score.js";
-import { multiplierFor, type MultiplierIndex, buildMultiplierIndex } from "./modMultiplier.js";
 import { bumpScoresVersion } from "./scoreSql.js";
 
 /**

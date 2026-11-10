@@ -3,11 +3,7 @@
  * score, u = beatmap_user) + the auto-calibrated skill curve.
  */
 import { getDb, getStartedRulesets } from "../db/db.js";
-import {
-  CURVE_STEPS,
-  fitSkillCurve,
-  type CurveBucket,
-} from "./skillCurve.js";
+import { CURVE_STEPS, type CurveBucket, fitSkillCurve } from "./skillCurve.js";
 import { witherSql as witherSqlRaw } from "./wither.js";
 
 // ---------- Shared SQL expressions (required aliases: b = beatmaps, s = best) ----------

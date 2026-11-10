@@ -7,7 +7,8 @@ import { config } from "../../config.js";
 import { getDb, getStartedRulesets, getState, sqlIn } from "../../db/db.js";
 import { rulesetDef } from "../../logic/rulesets.js";
 import { bumpScoresVersion } from "../../logic/scoreSql.js";
-import { notifyGlobalTopLost, updateBestHonors } from "../../notify/discord.js";
+import { updateBestHonors } from "../../notify/bestPosts.js";
+import { notifyGlobalTopLost } from "../../notify/lossPosts.js";
 import { getUserBeatmapPosition } from "../../osu/api.js";
 import { logActivity, logError, mapLabel, running, status } from "../status.js";
 import {

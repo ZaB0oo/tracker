@@ -5,8 +5,8 @@ import path from "node:path";
 import { Router } from "express";
 import { config } from "../config.js";
 import { getState } from "../db/db.js";
-import { parseCollectionList } from "../logic/collectionList.js";
 import { isLoopback } from "../guards.js";
+import { parseCollectionList } from "../logic/collectionList.js";
 import { buildCollectionDb } from "./table.js";
 
 /**

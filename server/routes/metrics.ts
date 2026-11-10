@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { getDb } from "../db/db.js";
-import { srMods, srModsKey, type ModRef } from "../logic/score.js";
 import { evalMetric, previewMetric } from "../logic/metricEval.js";
-import { PP_SQL } from "../logic/scoreSql.js";
-import { mapWhere, scoreWhere, type MetricParams } from "../logic/metrics.js";
-import { hasOsuFile, localStarRating } from "../osu/difficulty.js";
+import { mapWhere, type MetricParams, scoreWhere } from "../logic/metrics.js";
 import { parseRulesetParam, poolWhere } from "../logic/rulesets.js";
-import { notifyMetricProgress } from "../notify/discord.js";
+import { type ModRef, srMods, srModsKey } from "../logic/score.js";
+import { PP_SQL } from "../logic/scoreSql.js";
+import { notifyMetricProgress } from "../notify/metricPosts.js";
+import { hasOsuFile, localStarRating } from "../osu/difficulty.js";
 
 const KINDS = ["count", "ranked_score", "std_score", "pp", "total_pp"] as const;
 

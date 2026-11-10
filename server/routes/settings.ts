@@ -5,14 +5,8 @@ import express, { Router } from "express";
 import { applyOAuthOverrides, config } from "../config.js";
 import { getActiveRulesets, getDb, getState, setState } from "../db/db.js";
 import { isLoopback } from "../guards.js";
-import {
-  DEFAULT_TEMPLATE,
-  getDiscordSettings,
-  sampleBestPreview,
-  sendTest,
-  sendTestBest,
-  setDiscordSettings,
-} from "../notify/discord.js";
+import { sampleBestPreview, sendTest, sendTestBest } from "../notify/testPosts.js";
+import { DEFAULT_TEMPLATE, getDiscordSettings, setDiscordSettings } from "../notify/webhooks.js";
 import { applyApiRpm, getCurrentRpm, logoutUser, MAX_RPM, resetAuthTokens } from "../osu/api.js";
 import { getDisplayPrefs, setDisplayPrefs } from "../prefs.js";
 import { getCountryRecheckHours } from "../sync/checks/country.js";

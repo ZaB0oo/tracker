@@ -2,12 +2,8 @@ import { randomBytes } from "node:crypto";
 import { config } from "../config.js";
 import { getState, setState } from "../db/db.js";
 import { rulesetDef } from "../logic/rulesets.js";
-import { RateLimiter, RetryableError, type Priority } from "./rateLimiter.js";
-import type {
-  ApiBeatmap,
-  BeatmapsetSearchResponse,
-  SoloScore,
-} from "./types.js";
+import { type Priority, RateLimiter, RetryableError } from "./rateLimiter.js";
+import type { ApiBeatmap, BeatmapsetSearchResponse, SoloScore } from "./types.js";
 
 /** 60 req/min is the documented osu! API limit: hard ceiling, no override. */
 export const MAX_RPM = 60;
