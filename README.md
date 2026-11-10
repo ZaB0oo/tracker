@@ -45,7 +45,7 @@ converts you played.
 
 ## Features
 
-- **Maps table**: your best on every difficulty in the game. Sorting and filters run in SQL (grade, FC state, star rating, AR/OD/CS/HP, length, ranked and played dates, mods, score, global rank, free text), with presets and virtualised rows. Right-click a row to open the map details: every score you set on it in a sortable table, with the rate and the mod multiplier.
+- **Maps table**: your best on every difficulty in the game. Sorting and filters run in SQL (grade, FC state, star rating, AR/OD/CS/HP, length, ranked and played dates, mods, score, global rank, free text), with virtualised rows, your own saved presets and four built-in ones (unplayed maps, FCs within reach, snipe list, most score to gain). Right-click a row to open the map details: every score you set on it in a sortable table, with the rate and the mod multiplier.
 - **Realistic missing score**: a skill curve built from your own bests (median per 0.1★, isotonic regression) predicts what *you* can score on a map, instead of its theoretical max.
 - **Custom metrics**: your own counters, like "FCs with HD on 4★+ maps from 2015" or "global top 8s in 6★+". Each one has its own scope (the mode's own maps or its converts, mania key counts, ranked/approved/loved) and its own conditions, checked against each map's best score, the same rule leaderboards use. You get a progress bar, completion per bucket in the dimension you pick (star rating, year, length, combo, AR/OD/CS/HP), milestone dates, an optional final goal and an evolution chart. A metric can also count down the maps still to fix (mods to replace, non-FC S ranks...): its progress is measured against the longest that list has ever been, not against every map in the game. Clears, Full combos and Ranked score come built in.
 - **Country #1 tracking**: which of your scores are #1 on your country's leaderboard, gained/lost history with sniper names, the losses you took back marked as resniped, automatic re-checks. (Requires osu!supporter + connecting your account.)
@@ -176,31 +176,61 @@ D → SSH, with **silvers** (SH/SSH = HD/FL) counted separately. The API returns
 
 ```
 server/
+  index.ts             # startup: database, repairs, HTTP server, background tasks
+  app.ts               # the Express app: /api, then the built web UI
   config.ts            # .env, API constants
   guards.ts            # the API has no login: refuses DNS rebinding and cross-site writes
-  db/schema.sql        # beatmapsets, beatmaps, scores, beatmap_user, metrics, sync_state
-  db/db.ts             # node:sqlite + migrations + transactions
-  osu/rateLimiter.ts   # 60/min queue with 2 priorities + backoff (tested)
-  osu/api.ts           # OAuth (client credentials + user auth code) + typed endpoints
-  osu/difficulty.ts    # star rating and pp of the mods played, computed here (tested)
-  osu/ppFill.ts        # background pp estimate for ranked scores the API leaves without one
-  osu/srFill.ts        # background star rating of every modded best
-  logic/rulesets.ts    # per-mode rules: hit results, FC, classic score, pools (tested)
-  logic/score.ts       # mods, FC states, playback rate (tested)
-  logic/modMultiplier.ts # mod multipliers learned from your own scores
-  logic/scoreSql.ts    # shared SQL expressions + skill curve
-  logic/metrics.ts     # custom metric conditions compiled to SQL (tested)
-  logic/metricEval.ts  # metric evaluation + versioned cache
-  logic/snapshot.ts    # time machine replay (tested)
-  logic/repo.ts        # score upserts + best pointers
-  sync/catalog.ts      # API catalog enumeration + enrichment
-  sync/daemon.ts       # pipeline, resumable score import, polling, country/global sweeps
-  sync/dump*.ts        # catalog check against a data.ppy.sh dump
-  sync/packs.ts        # official beatmap packs
-  notify/discord.ts    # webhook notifications (rich embeds, queue, retry)
+  db/
+    schema.sql         # beatmapsets, beatmaps, scores, beatmap_user, metrics, sync_state
+    db.ts              # node:sqlite connection, transactions, key/value state
+    migrations.ts      # ordered steps bringing an older database up to date
+    stagedImport.ts    # "Import database": swaps the uploaded file in at startup
+    trackedRulesets.ts # which game modes are enabled and started
+  osu/
+    http.ts            # one rate limiter for the whole app, timeouts, retries
+    rateLimiter.ts     # 60/min queue with 2 priorities + backoff (tested)
+    auth.ts            # OAuth: app token and user token
+    api.ts             # the API calls
+    profile.ts         # the connected account's profile
+    difficulty.ts      # star rating and pp of the mods played, computed here (tested)
+    ppFill.ts          # background pp estimate for ranked scores the API leaves without one
+    srFill.ts          # background star rating of every modded best
+  logic/
+    rulesets.ts        # per-mode rules: hit results, FC, classic score, pools (tested)
+    score.ts           # mods, FC states, playback rate (tested)
+    modMultiplier.ts   # mod multipliers learned from your own scores
+    scoreSql.ts        # shared SQL expressions + skill curve
+    metrics.ts         # custom metric conditions compiled to SQL (tested)
+    metricEval.ts      # metric evaluation + versioned cache
+    snapshot.ts        # time machine replay (tested)
+    repo.ts            # score upserts + best pointers
+  sync/
+    scheduler.ts       # what runs when: maintenance pass, fast lanes, initial sync
+    poll.ts            # new scores, immediate leaderboard checks, notifications
+    backfill.ts        # resumable import of every score, map by map
+    checks/            # country #1 and global position: requeue, fast lane, sweep
+    catalog.ts         # API catalog enumeration + enrichment
+    catalogTasks.ts    # catalog completion, daily delta, manual repairs
+    status.ts          # what the sync bar shows: status, activity, errors
+    dump*.ts           # catalog check against a data.ppy.sh dump
+    packs.ts           # official beatmap packs
+  notify/
+    webhooks.ts        # Discord settings: webhooks, routing, template
+    delivery.ts        # send queue, retries
+    bestPosts.ts       # "new best" embeds and their late honors
+    metricPosts.ts     # milestone posts
+    lossPosts.ts       # "country #1 lost" and "global top lost"
   routes.ts            # router aggregator
-  routes/*.ts          # one module per domain (table, stats, metrics, sync…)
-web/                   # React + Vite + TanStack Query/Virtual
+  routes/
+    dashboard/         # one file per dashboard endpoint
+    maps/              # the Maps table, its filters, map detail, collection export
+    sync/              # sync bar controls, maintenance actions, manual imports
+    *.ts               # metrics, history, sessions, packs, settings, auth, version
+web/src/
+  api/                 # typed fetches, one file per domain
+  dashboard/ maps/ metrics/ history/ settings/ sync/ overlay/   # one folder per screen
+  ui/                  # shared components
+  lib/                 # formatting, hooks, pure helpers (tested)
 desktop/               # Electron shell: tray, first-launch DB import, auto-update
 scripts/               # maintainer tools (seed list export)
 .github/workflows/     # release CI: installers built on every version tag
