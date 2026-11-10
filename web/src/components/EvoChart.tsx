@@ -1,16 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { fmtNum } from "../format";
-
-/** Tooltip position (0..1 fractions), pulled inward near edges so it never overflows. */
-function tipPos(fx: number, fy: number): React.CSSProperties {
-  const anchorX = fx < 0.25 ? "0%" : fx > 0.75 ? "-100%" : "-50%";
-  const anchorY = fy < 0.55 ? "14px" : "calc(-100% - 14px)";
-  return {
-    left: `${(Math.min(Math.max(fx, 0.02), 0.98) * 100).toFixed(2)}%`,
-    top: `${(fy * 100).toFixed(2)}%`,
-    transform: `translate(${anchorX}, ${anchorY})`,
-  };
-}
+import { tipPos } from "../lib/chart";
 
 /** Rounds up to a "nice" value (1/2/5 × 10^k) for the axes. */
 function niceCeil(v: number): number {

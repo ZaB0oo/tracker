@@ -217,7 +217,6 @@ h1 { font-size: 21px; margin: 0; }
 .curve-chart { position: relative; overflow-x: clip; }
 .curve-chart svg { display: block; width: 100%; height: auto; }
 .curve-panel small { display: block; margin-top: 8px; color: var(--fg-dim); }
-.curve-dim-select { float: right; font-size: 12px; }
 /* same morph for the score curve (d is a CSS property on <path>; shapes that
    are not congruent fall back to an instant change) */
 .curve-line, .curve-area { transition: d 120ms ease-out; }

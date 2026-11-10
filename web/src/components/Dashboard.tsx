@@ -1,40 +1,43 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { rulesetStatFields } from "../rulesets";
-import { AccScatterPanel } from "./AccScatter";
-import { YearCurvePanel } from "./YearCurve";
-import { fetchSkillCurve, fetchSnapshot, fetchStats, fetchTimeline, type DashScope, type Snapshot, type SnapshotBucket } from "../api";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type DashScope,
+  fetchSnapshot,
+  fetchStats,
+  fetchTimeline,
+  type Snapshot,
+  type SnapshotBucket,
+} from "../api";
 import { firstPlaceLabel, useCountryCode } from "../country";
-import { useDisplayPrefs } from "../prefs";
-import { useHidden } from "../visibility";
-import { GradeBadge } from "./GradeBadge";
-import { HeatmapPanel } from "./Heatmap";
-import { HeroRecords } from "./Records";
-import { SessionsPanel } from "./SessionsPanel";
-import { StatsStrip } from "./StatsStrip";
-import { KeysChips } from "./KeysChips";
-import { PacksPanel } from "./PacksPanel";
-import { useTipPlacement } from "../useTipPlacement";
-import { PoolSeg } from "./PoolSeg";
-import { TimeMachineBar } from "./TimeMachine";
-import { MedalIcon } from "./Icons";
 import { displayGrade, fmtNum } from "../format";
 import { getLocal } from "../lib/storage";
+import { useDisplayPrefs } from "../prefs";
+import { rulesetStatFields } from "../rulesets";
 import {
+  type Bucket,
+  type DistCounts,
   EXTRA_GAUGE_KEYS,
-  FC_LABELS,
   type ExtraGaugeKey,
-  type Stats,
+  FC_LABELS,
+  type Filters,
   GRADE_ORDER,
   type PoolMode,
-  type Bucket,
-  type SkillCurveBucket,
-  type DistCounts,
-  type Filters,
+  type Stats,
 } from "../types";
-
-const fmtK = (n: number) =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : `${Math.round(n / 1000)}k`;
+import { useTipPlacement } from "../useTipPlacement";
+import { useHidden } from "../visibility";
+import { AccScatterPanel } from "./AccScatter";
+import { GradeBadge } from "./GradeBadge";
+import { HeatmapPanel } from "./Heatmap";
+import { KeysChips } from "./KeysChips";
+import { PacksPanel } from "./PacksPanel";
+import { PoolSeg } from "./PoolSeg";
+import { HeroRecords } from "./Records";
+import { ScoreCurvePanel } from "./ScoreCurve";
+import { SessionsPanel } from "./SessionsPanel";
+import { StatsStrip } from "./StatsStrip";
+import { TimeMachineBar } from "./TimeMachine";
+import { YearCurvePanel } from "./YearCurve";
 
 /** dashboard sub-tabs, "Charts" will also host the future graphs */
 const DASH_TABS = [
@@ -54,23 +57,6 @@ const gaugesOf = (b: Partial<Record<ExtraGaugeKey, number | null>> | undefined) 
   Object.fromEntries(
     EXTRA_GAUGE_KEYS.map((k) => [k, b?.[k] ?? 0])
   ) as Record<ExtraGaugeKey, number>;
-
-/**
- * Position of a chart tooltip (fractions 0..1 of the container): anchored to the
- * point, but pulled inward near the edges so it never overflows (otherwise the
- * page gains a horizontal scrollbar).
- */
-function tipPos(fx: number, fy: number): React.CSSProperties {
-  const anchorX = fx < 0.25 ? "0%" : fx > 0.75 ? "-100%" : "-50%";
-  // below the point across the whole upper half: a 6-line tooltip would
-  // otherwise be cut off by the top edge of the panel
-  const anchorY = fy < 0.55 ? "14px" : "calc(-100% - 14px)";
-  return {
-    left: `${(Math.min(Math.max(fx, 0.02), 0.98) * 100).toFixed(2)}%`,
-    top: `${(fy * 100).toFixed(2)}%`,
-    transform: `translate(${anchorX}, ${anchorY})`,
-  };
-}
 
 /** One column of the rate histogram: a VERTICAL completion bar. */
 function RateColumn({
@@ -219,349 +205,6 @@ const RateHistogram = memo(function RateHistogram({
           />
         ))}
       </div>
-    </div>
-  );
-});
-
-/**
- * Score curve: one step per band of the selected dimension (star rating by
- * default), y = median of the standardised bests in the band.
- */
-const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-const monthLabel = (q: number) =>
-  `${2007 + Math.floor(q / 12)}-${String((q % 12) + 1).padStart(2, "0")}`;
-const tenthBand = (q: number) =>
-  q >= 100 ? "10" : `${(q / 10).toFixed(1)}\u2013${((q + 1) / 10).toFixed(1)}`;
-const tenthView = (q: number, minKey: keyof Filters, maxKey: keyof Filters) =>
-  ({
-    [minKey]: String(q / 10),
-    [maxKey]: q >= 100 ? "" : String(Math.round((q / 10 + 0.09999) * 100000) / 100000),
-  }) as Partial<Filters>;
-interface CurveDimCfg {
-  label: string;
-  tickEvery: number;
-  tick: (q: number) => string;
-  band: (q: number) => string;
-  /** "cumulative missing" wording; null = open-ended last bucket ("all") */
-  upTo: (q: number) => string | null;
-  view: (q: number) => Partial<Filters>;
-}
-function curveDims(ruleset: number): Record<string, CurveDimCfg> {
-  const stat = rulesetStatFields(ruleset);
-  // one combo band per curve bucket; mania combos run far higher
-  const comboStep = ruleset === 3 ? 60 : ruleset === 2 ? 25 : 20;
-  const tenthDim = (label: string, minKey: keyof Filters, maxKey: keyof Filters): CurveDimCfg => ({
-    label,
-    tickEvery: 10,
-    tick: (q) => `${label} ${q / 10}`,
-    band: (q) => `${label} ${tenthBand(q)}`,
-    upTo: (q) => (q >= 100 ? null : `${label} < ${((q + 1) / 10).toFixed(1)}`),
-    view: (q) => tenthView(q, minKey, maxKey),
-  });
-  const all: Record<string, CurveDimCfg> = {
-    sr: {
-      label: "Star rating",
-      tickEvery: 10,
-      tick: (q) => `${q / 10}\u2605`,
-      band: (q) => (q >= 100 ? "10\u2605+" : `${tenthBand(q)}\u2605`),
-      upTo: (q) => (q >= 100 ? null : `< ${((q + 1) / 10).toFixed(1)}\u2605`),
-      view: (q) => tenthView(q, "srMin", "srMax"),
-    },
-    ar: tenthDim("AR", "arMin", "arMax"),
-    od: tenthDim("OD", "odMin", "odMax"),
-    cs:
-      ruleset === 3
-        ? {
-            label: "Keys",
-            tickEvery: 1,
-            tick: (q) => `${q}K`,
-            band: (q) => `${q}K`,
-            upTo: (q) => `\u2264 ${q}K`,
-            view: (q) => ({ csMin: String(q), csMax: String(q) }) as Partial<Filters>,
-          }
-        : tenthDim("CS", "csMin", "csMax"),
-    hp: tenthDim("HP", "hpMin", "hpMax"),
-    length: {
-      label: "Length",
-      tickEvery: 6,
-      tick: (q) => mmss(q * 10),
-      band: (q) => (q >= 60 ? "10:00+" : `${mmss(q * 10)}\u2013${mmss((q + 1) * 10)}`),
-      upTo: (q) => (q >= 60 ? null : `< ${mmss((q + 1) * 10)}`),
-      view: (q) =>
-        ({ lenMin: String(q * 10), lenMax: q >= 60 ? "" : String((q + 1) * 10 - 1) }) as Partial<Filters>,
-    },
-    combo: {
-      label: "Max combo",
-      tickEvery: 10,
-      tick: (q) => String(q * comboStep),
-      band: (q) =>
-        q >= 100
-          ? `${100 * comboStep}x+`
-          : `${q * comboStep}\u2013${(q + 1) * comboStep}x`,
-      upTo: (q) => (q >= 100 ? null : `< ${(q + 1) * comboStep}x`),
-      view: (q) =>
-        ({
-          comboMin: String(q * comboStep),
-          comboMax: q >= 100 ? "" : String((q + 1) * comboStep - 1),
-        }) as Partial<Filters>,
-    },
-    month: {
-      label: "Ranked month",
-      tickEvery: 12,
-      tick: (q) => String(2007 + Math.floor(q / 12)),
-      band: (q) => monthLabel(q),
-      upTo: (q) => `\u2264 ${monthLabel(q)}`,
-      view: (q) =>
-        ({ rankedFrom: `${monthLabel(q)}-01`, rankedTo: `${monthLabel(q)}-31` }) as Partial<Filters>,
-    },
-  };
-  // same gating as the completion panels: taiko has no AR or CS axis, mania
-  // no AR (its CS stays: it is the key count)
-  if (!stat.ar) delete all.ar;
-  if (!stat.cs) delete all.cs;
-  return all;
-}
-
-const SkillCurvePanel = memo(function SkillCurvePanel({
-  ruleset = 0,
-  pool = "all",
-  keys = [],
-  scope = "all",
-  dim = "sr",
-  onDim,
-  pastBuckets = null,
-  pastDay = null,
-  onViewMaps,
-}: {
-  ruleset?: number;
-  pool?: PoolMode;
-  keys?: string[];
-  scope?: DashScope;
-  /** x-axis dimension: sr, ar, od, cs, hp, length, combo, month */
-  dim?: string;
-  onDim?: (d: string) => void;
-  /** time machine: the curve RE-FITTED on the bests of that day (the live
-   * curve would compare today's level against past scores) */
-  pastBuckets?: SkillCurveBucket[] | null;
-  pastDay?: string | null;
-  /** double-click a band: open the Maps tab on it */
-  onViewMaps?: (f: Partial<Filters>) => void;
-}) {
-  const prefs = useDisplayPrefs();
-  const showWither = prefs.wither && ruleset === 0;
-  const { data } = useQuery({
-    queryKey: ["skill-curve", ruleset, pool, keys, scope, dim],
-    queryFn: () => fetchSkillCurve(ruleset, pool, keys, scope, dim),
-    refetchInterval: 60_000,
-    enabled: pastBuckets == null, // the past comes from the snapshot
-  });
-  const [hover, setHover] = useState<SkillCurveBucket | null>(null);
-  const DIMS = curveDims(ruleset);
-  const cfg = DIMS[dim] ?? DIMS.sr;
-  const buckets = pastBuckets ?? data?.buckets;
-  const title = (
-    <h3>
-      Median score by {cfg.label.toLowerCase()}
-      {pastDay && <span className="dim"> · as of {pastDay}</span>}
-      {onDim && (
-        <select
-          className="curve-dim-select"
-          value={dim}
-          onChange={(e) => {
-            setHover(null);
-            onDim(e.target.value);
-          }}
-        >
-          {Object.entries(DIMS).map(([k, d]) => (
-            <option key={k} value={k}>
-              {d.label}
-            </option>
-          ))}
-        </select>
-      )}
-    </h3>
-  );
-  if (!buckets?.length)
-    return (
-      <div className="panel curve-panel">
-        {title}
-        {/* still loading: shimmer like the other dashboard panels */}
-        {pastBuckets == null && data == null &&
-          [...Array(6)].map((_, i) => (
-            <div key={i} className="skeleton skeleton-line" />
-          ))}
-      </div>
-    );
-  // cumulative missing = sum of missing across all bands <= this one
-  const cumByQ = new Map<number, { classic: number; wither: number }>();
-  let accC = 0;
-  let accW = 0;
-  for (const b of buckets) {
-    accC += b.missingClassic;
-    accW += b.missingWither;
-    cumByQ.set(b.q, { classic: accC, wither: accW });
-  }
-
-  const W = 1000, H = 300, ML = 62, MR = 16, MT = 12, MB = 28;
-  // A point is not a measure AT q, it is the value of the whole band
-  // [q, q+1). The chart is drawn as steps for that reason.
-  const xMin = buckets[0].q;
-  const xMax = buckets[buckets.length - 1].q + 1;
-  const x = (q: number) =>
-    ML + ((q - xMin) / (xMax - xMin || 1)) * (W - ML - MR);
-
-  // Hybrid scale: linear up to 1M std, then LOGARITHMIC above (modded bests
-  // > 1M), otherwise the modded plateau crushes the rest of the curve.
-  const SPLIT = 1_000_000;
-  const plotBot = H - MB;
-  const plotH = plotBot - MT;
-  const yDataMax = Math.max(...buckets.map((b) => b.predicted));
-  const hasLog = yDataMax > SPLIT;
-  const logMax = yDataMax * 1.03;
-  const linFrac = hasLog ? 0.72 : 1; // height share for the 0..1M zone
-  const y = (v: number) => {
-    if (!hasLog || v <= SPLIT)
-      return plotBot - (Math.min(v, SPLIT) / SPLIT) * plotH * linFrac;
-    const t = Math.log(v / SPLIT) / Math.log(logMax / SPLIT);
-    return plotBot - plotH * linFrac - t * plotH * (1 - linFrac);
-  };
-
-  // <path> instead of <polyline>: a path's `d` is a CSS property, so the
-  // browser can TRANSITION it, the curve glides when the time machine moves
-  // (bands appearing or vanishing still snap: the shapes are not congruent)
-  const pts = buckets.flatMap((b) => {
-    const yy = y(b.predicted).toFixed(1);
-    return [`${x(b.q).toFixed(1)} ${yy}`, `${x(b.q + 1).toFixed(1)} ${yy}`];
-  });
-  const lineD = pts.length ? `M${pts.join("L")}` : "";
-  const areaD = pts.length
-    ? `M${x(xMin).toFixed(1)} ${plotBot}L${pts.join("L")}L${x(xMax).toFixed(1)} ${plotBot}Z`
-    : "";
-  const yTicks = [0, 250_000, 500_000, 750_000, SPLIT];
-  if (hasLog) yTicks.push(Math.round(yDataMax));
-  const xTicks: number[] = [];
-  for (
-    let q = Math.ceil(xMin / cfg.tickEvery) * cfg.tickEvery;
-    q <= xMax;
-    q += cfg.tickEvery
-  )
-    xTicks.push(q);
-  const nBuckets = xMax - xMin;
-  // light marking of the bands (dropped on dense axes like months)
-  const xMinor: number[] = [];
-  if (nBuckets <= 130)
-    for (let q = xMin; q <= xMax; q++)
-      if (q % cfg.tickEvery !== 0) xMinor.push(q);
-  const bandW = (W - ML - MR) / (nBuckets || 1);
-
-  return (
-    <div className="panel curve-panel">
-      {title}
-      <div className="curve-chart">
-        <svg key={dim} className="fade-swap" viewBox={`0 0 ${W} ${H}`} onMouseLeave={() => setHover(null)}>
-          <defs>
-            <linearGradient id="curve-fade" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.35" />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {xMinor.map((q) => (
-            <line
-              key={`m${q}`}
-              x1={x(q)} x2={x(q)} y1={MT} y2={plotBot}
-              stroke="var(--border)" strokeOpacity="0.3"
-            />
-          ))}
-          {yTicks.map((v) => (
-            <g key={`y${v}`}>
-              <line
-                x1={ML} x2={W - MR} y1={y(v)} y2={y(v)}
-                stroke={v === SPLIT ? "var(--fg-dim)" : "var(--border)"}
-                strokeOpacity={v === SPLIT ? 0.5 : 1}
-                strokeDasharray={v === SPLIT ? undefined : "3 4"}
-              />
-              <text
-                x={ML - 8} y={y(v) + 3} textAnchor="end"
-                fill="var(--fg-dim)" fontSize="10"
-              >
-                {fmtK(v)}
-              </text>
-            </g>
-          ))}
-          {xTicks.map((q) => (
-            <g key={`x${q}`}>
-              <line
-                x1={x(q)} x2={x(q)} y1={MT} y2={plotBot}
-                stroke="var(--border)" strokeDasharray="3 4"
-              />
-              <text
-                x={x(q)} y={H - 8} textAnchor="middle"
-                fill="var(--fg-dim)" fontSize="10"
-              >
-                {cfg.tick(q)}
-              </text>
-            </g>
-          ))}
-          <path className="curve-area" d={areaD} fill="url(#curve-fade)" />
-          <path className="curve-line" d={lineD} fill="none" stroke="var(--accent)" strokeWidth="2" />
-          {/* hover by vertical band, aligned with the REAL band [q, q+1) */}
-          {hover && (
-            <rect
-              x={x(hover.q)} y={MT}
-              width={bandW} height={plotBot - MT}
-              fill="var(--accent)" fillOpacity="0.09"
-              pointerEvents="none"
-            />
-          )}
-          {buckets.map((b) => (
-            <rect
-              key={`h${b.q}`}
-              x={x(b.q)} y={MT}
-              width={bandW} height={plotBot - MT}
-              fill="transparent"
-              style={onViewMaps ? { cursor: "pointer" } : undefined}
-              onMouseEnter={() => setHover(b)}
-              onDoubleClick={() => onViewMaps?.(cfg.view(b.q))}
-            />
-          ))}
-        </svg>
-        {hover && (
-          <div
-            className="curve-tip"
-            style={tipPos(x(hover.q) / W, y(hover.predicted) / H)}
-          >
-            <b>{cfg.band(hover.q)}</b>{" "}
-            Median: {fmtNum(hover.predicted)}
-            {hover.raw == null ? " (carried over)" : ""}
-            <br />
-            {fmtNum(hover.played)}/{fmtNum(hover.total)}{" "}
-            maps played
-            <br />
-            Missing:
-            <br />
-            - {fmtNum(hover.missingClassic)} Classic Score
-            {showWither && (
-              <>
-                <br />- {fmtNum(hover.missingWither)} Wither Score
-              </>
-            )}
-            <br />
-            Cumulative missing ({cfg.upTo(hover.q) ?? "all"}):
-            <br />
-            - {fmtNum(cumByQ.get(hover.q)?.classic ?? 0)} Classic Score
-            {showWither && (
-              <>
-                <br />- {fmtNum(cumByQ.get(hover.q)?.wither ?? 0)} Wither Score
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      <small>
-        one step per band = median of your standardised bests there ·
-        missing stays measured on the star-rating curve · linear up to 1M,
-        log above
-      </small>
     </div>
   );
 });
@@ -793,15 +436,6 @@ export function Dashboard({
     GAUGES_HIDDEN_DEFAULT,
     GAUGES.map((g) => g.vis)
   );
-  // score-curve panel dimension, persisted; drives both the live fetch and
-  // the snapshot reconstruction so the time machine follows the same axis
-  const [curveDim, setCurveDimState] = useState<string>(
-    () => getLocal("curve-dim") ?? "sr"
-  );
-  const setCurveDim = useCallback((d: string) => {
-    setCurveDimState(d);
-    localStorage.setItem("curve-dim", d);
-  }, []);
   // "Ranked only" scope: the WHOLE dashboard drops loved maps (stats,
   // distributions, snapshot, skill curve), persisted like the gauges
   const [scope, setScope] = useState<DashScope>(() => {
@@ -896,7 +530,7 @@ export function Dashboard({
     const run = (day: string) => {
       inFlight.current = true;
       const eid = engageId.current;
-      fetchSnapshot(day, ruleset, pool, keys, scope, curveDim)
+      fetchSnapshot(day, ruleset, pool, keys, scope)
         .then((sn) => {
           inFlight.current = false;
           setSnap(sn);
@@ -918,7 +552,7 @@ export function Dashboard({
     else run(tmDay);
     // ruleset/pool/keys/scope matter as much as the day: a tab switch must
     // refetch (Dashboard is not remounted on ruleset change)
-  }, [tmDay, curveDim, ruleset, pool, keys.join(","), scope]);
+  }, [tmDay, ruleset, pool, keys.join(","), scope]);
   /** the snapshot belongs to the CURRENT engagement of the slider */
   const snapReady = snap != null && snapEng === engageId.current;
 
@@ -1166,9 +800,6 @@ export function Dashboard({
   // date (comparing today's level to past scores would be meaningless) and
   // replays the FC states and leaderboard positions.
   const useSnapNow = past != null && snap != null && snapReady;
-  // the kept snapshot may belong to the PREVIOUS curve dimension right after
-  // a dim change: only hand its curve to the panel once the axes match
-  const snapCurveOk = useSnapNow && snap.curveDim === curveDim;
   const missingNow = useSnapNow ? snap.missingSums : data.scoreSums;
   const scoreNow = useSnapNow ? snap.scoreSums : data.scoreSums;
   const fcNow = useSnapNow ? snap.fc : data.fc;
@@ -1473,15 +1104,13 @@ export function Dashboard({
 
       {tab === "charts" && (
       <>
-      <SkillCurvePanel
+      <ScoreCurvePanel
         ruleset={ruleset}
         pool={pool}
         keys={keys}
         scope={scope}
-        dim={curveDim}
-        onDim={setCurveDim}
-        pastBuckets={snapCurveOk && snap ? snap.curve : null}
-        pastDay={snapCurveOk && snap ? snap.day : null}
+        pastBuckets={useSnapNow && snap ? snap.curve : null}
+        pastDay={useSnapNow && snap ? snap.day : null}
         onViewMaps={onViewBucket && viewBucket}
       />
       <AccScatterPanel

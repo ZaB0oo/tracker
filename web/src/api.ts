@@ -277,11 +277,10 @@ export async function fetchSkillCurve(
   ruleset = 0,
   pool: PoolMode = "all",
   keys: string[] = [],
-  scope: DashScope = "all",
-  dim = "sr"
-): Promise<{ dim: string; buckets: SkillCurveBucket[] }> {
+  scope: DashScope = "all"
+): Promise<{ buckets: SkillCurveBucket[] }> {
   const res = await fetch(
-    `/api/skill-curve?ruleset=${ruleset}&pool=${pool}${keysQ(keys)}&scope=${scope}&dim=${dim}`
+    `/api/skill-curve?ruleset=${ruleset}&pool=${pool}${keysQ(keys)}&scope=${scope}`
   );
   if (!res.ok) throw new Error(`skill-curve: HTTP ${res.status}`);
   return res.json();
@@ -497,8 +496,6 @@ export interface Snapshot {
   scoreSums: { lazer: number; classic: number; wither: number };
   /** realistic missing at that date, curve re-fitted on the bests of the day */
   missingSums: { missing: number; missingClassic: number; missingWither: number };
-  /** the dimension `curve` is bucketed on (echoes the request) */
-  curveDim: string;
   /** that day's skill curve, same shape as /skill-curve's buckets */
   curve: SkillCurveBucket[];
 }
@@ -508,11 +505,10 @@ export async function fetchSnapshot(
   ruleset = 0,
   pool: PoolMode = "all",
   keys: string[] = [],
-  scope: DashScope = "all",
-  curveDim = "sr"
+  scope: DashScope = "all"
 ): Promise<Snapshot> {
   const res = await fetch(
-    `/api/snapshot?day=${day}&ruleset=${ruleset}&pool=${pool}${keysQ(keys)}&scope=${scope}&curveDim=${curveDim}`
+    `/api/snapshot?day=${day}&ruleset=${ruleset}&pool=${pool}${keysQ(keys)}&scope=${scope}`
   );
   if (!res.ok) throw new Error(`snapshot: HTTP ${res.status}`);
   return res.json();

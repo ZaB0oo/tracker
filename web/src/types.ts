@@ -194,7 +194,7 @@ export interface Bucket extends DistCounts {
 }
 
 export interface SkillCurveBucket {
-  /** bucket index in the requested dimension (sr: star_rating * 10, ...) */
+  /** 0.1★ band: star_rating * 10, capped at 100 */
   q: number;
   predicted: number;
   /** median of the band's own bests, before the fit. null under 5 bests. */

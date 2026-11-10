@@ -1,28 +1,32 @@
 import { Router } from "express";
 import { getDb } from "../db/db.js";
-import { keysWhere, maniaKeysSql, parseRulesetParam, poolWhere, statusIn } from "../logic/rulesets.js";
+import {
+  keysWhere,
+  maniaKeysSql,
+  parseRulesetParam,
+  poolWhere,
+  statusIn,
+} from "../logic/rulesets.js";
 import { srMods, srModsKey } from "../logic/score.js";
-import { queueModdedSr } from "./metrics.js";
-import { ppLocalVersion } from "../osu/ppFill.js";
 import {
-  replaySnapshot,
-  SNAP_DIM_INDEX,
-  type BestTransition,
-  type CountryTransition,
-  type GlobalTransition,
-  type SnapMap,
-} from "../logic/snapshot.js";
-import {
-  CURVE_STEPS,
-  N_OBJ,
   computeSkillCurve,
+  CURVE_STEPS,
   ensureMissingFresh,
-  fitSkillCurve,
   N_BASIC,
+  N_OBJ,
   PP_SQL,
   scoresVersion,
   witherSql,
 } from "../logic/scoreSql.js";
+import {
+  type BestTransition,
+  type CountryTransition,
+  type GlobalTransition,
+  replaySnapshot,
+  type SnapMap,
+} from "../logic/snapshot.js";
+import { ppLocalVersion } from "../osu/ppFill.js";
+import { queueModdedSr } from "./metrics.js";
 
 export const statsRouter = Router();
 
@@ -347,56 +351,12 @@ statsRouter.get("/stats", (req, res) => {
   res.json(payload);
 });
 
-/** The score-curve x-axis dimensions the API accepts (anything else: sr). */
-const CURVE_DIM_KEYS = new Set(["sr", "ar", "od", "cs", "hp", "length", "combo", "month"]);
-
-// /skill-curve answers ~10 req/min (60s refetch + every dim/scope change) and
-// the non-sr dims pull every best row per request: cache like the others.
+// /skill-curve answers ~10 req/min (60 s refetch + every scope change): cached
+// like the other dashboard payloads.
 const curveCache = new Map<string, { version: string; payload: unknown }>();
 
-/** Combo width of one score-curve band; mania combos run far higher. */
-function comboCurveStep(R: number): number {
-  return R === 3 ? 60 : R === 2 ? 25 : 20;
-}
-
-/** Bucket SQL of the score-curve x-axis dimensions (q = bucket index). */
-function curveDimSql(
-  R: number,
-  dim: string
-): { expr: string; notNull: string; steps: number } {
-  const SRX = R === 0 ? "b.star_rating" : "COALESCE(ca.star_rating, b.star_rating)";
-  const COMBO = R === 0 ? "b.max_combo" : "COALESCE(ca.max_combo, b.max_combo)";
-  const tenth = (col: string) => ({
-    expr: `MIN(CAST(${col} * 10 AS INTEGER), 100)`,
-    notNull: `${col} IS NOT NULL`,
-    steps: 100,
-  });
-  switch (dim) {
-    case "ar": return tenth("b.ar");
-    case "od": return tenth("b.od");
-    case "hp": return tenth("b.hp");
-    case "cs":
-      return R === 3
-        ? { expr: `MIN(CAST(${maniaKeysSql()} AS INTEGER), 18)`, notNull: "b.cs IS NOT NULL", steps: 18 }
-        : tenth("b.cs");
-    case "length":
-      return { expr: "MIN(CAST(b.total_length / 10 AS INTEGER), 60)", notNull: "b.total_length IS NOT NULL", steps: 60 };
-    case "combo":
-      return { expr: `MIN(CAST(${COMBO} / ${comboCurveStep(R)} AS INTEGER), 100)`, notNull: `${COMBO} IS NOT NULL`, steps: 100 };
-    case "month":
-      return {
-        expr: "(CAST(strftime('%Y', st.ranked_date) AS INTEGER) - 2007) * 12 + CAST(strftime('%m', st.ranked_date) AS INTEGER) - 1",
-        notNull: "st.ranked_date IS NOT NULL",
-        steps: (new Date().getUTCFullYear() - 2007) * 12 + new Date().getUTCMonth(),
-      };
-    default:
-      return { expr: `MIN(CAST(${SRX} * 10 AS INTEGER), ${CURVE_STEPS})`, notNull: `${SRX} IS NOT NULL`, steps: CURVE_STEPS };
-  }
-}
-
 /**
- * GET /api/skill-curve, score-curve detail per band of the requested
- * dimension (?dim=sr|ar|od|cs|hp|length|combo|month): median of the bests,
+ * GET /api/skill-curve, the score curve per 0.1★ band: median of the bests,
  * number of bests backing it, maps in the band and its realistic missing.
  */
 statsRouter.get("/skill-curve", (req, res) => {
@@ -405,39 +365,33 @@ statsRouter.get("/skill-curve", (req, res) => {
   const R = parseRulesetParam(req.query.ruleset);
   const POOL = withKeys(R, req, poolWhere(R, String(req.query.pool ?? "")));
   const STATUSES = statusIn(String(req.query.scope ?? ""));
-  const caJoin =
-    R === 0
-      ? ""
-      : `LEFT JOIN convert_attrs ca ON ca.beatmap_id = b.id AND ca.ruleset = ${R} AND b.ruleset != ${R}`;
-  const dimRaw = String(req.query.dim ?? "sr");
-  const dim = CURVE_DIM_KEYS.has(dimRaw) ? dimRaw : "sr";
   const version = scoresVersion();
-  const curveKey = `${R}|${POOL}|${STATUSES}|${dim}`;
+  const curveKey = `${R}|${POOL}|${STATUSES}`;
   const curveHit = curveCache.get(curveKey);
   if (curveHit && curveHit.version === version) {
     curveCache.delete(curveKey); // LRU touch
     curveCache.set(curveKey, curveHit);
     return res.json(curveHit.payload);
   }
-  const D = curveDimSql(R, dim);
-  // beatmapsets is only read by the month axis; joining it everywhere cost a
-  // PK probe per beatmap and silently dropped any map without a set row from
-  // the totals (INNER JOIN semantics)
-  const stJoin = dim === "month" ? "JOIN beatmapsets st ON st.id = b.beatmapset_id" : "";
-  // per-band aggregates, along whatever axis the panel is looking at. The
-  // curve follows the very same view as the sums: pool, keys, scope.
+  // converts have their own star rating
+  const SR = R === 0 ? "b.star_rating" : "COALESCE(ca.star_rating, b.star_rating)";
+  const caJoin =
+    R === 0
+      ? ""
+      : `LEFT JOIN convert_attrs ca ON ca.beatmap_id = b.id AND ca.ruleset = ${R} AND b.ruleset != ${R}`;
+  // per-band aggregates. The curve follows the very same view as the sums:
+  // pool, keys, scope.
   const aggs = db
     .prepare(
-      `SELECT ${D.expr} AS q,
+      `SELECT MIN(CAST(${SR} * 10 AS INTEGER), ${CURVE_STEPS}) AS q,
         COUNT(*) total,
         SUM(COALESCE(u.played, 0)) played,
         SUM(u.missing_classic) missing_classic,
         SUM(u.missing_wither) missing_wither
        FROM beatmaps b
-       ${stJoin}
        LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
        ${caJoin}
-       WHERE ${POOL} AND b.status IN ${STATUSES} AND ${D.notNull}
+       WHERE ${POOL} AND b.status IN ${STATUSES} AND ${SR} IS NOT NULL
        GROUP BY q ORDER BY q`
     )
     .all() as {
@@ -447,34 +401,10 @@ statsRouter.get("/skill-curve", (req, res) => {
     missing_classic: number | null;
     missing_wither: number | null;
   }[];
-  let curveBuckets: ReturnType<typeof fitSkillCurve>;
-  if (dim === "sr") {
-    curveBuckets = computeSkillCurve(R, STATUSES, POOL).buckets;
-  } else {
-    const rows = db
-      .prepare(
-        `SELECT ${D.expr} AS q, s.total_score AS ts
-         FROM beatmap_user u
-         JOIN scores s ON s.id = u.best_lazer_score_id
-         JOIN beatmaps b ON b.id = u.beatmap_id
-         ${stJoin}
-         ${caJoin}
-         WHERE u.ruleset = ${R} AND ${POOL} AND b.status IN ${STATUSES} AND ${D.notNull}`
-      )
-      .all() as { q: number; ts: number }[];
-    const samples = new Map<number, number[]>();
-    for (const r of rows) {
-      const arr = samples.get(r.q) ?? [];
-      arr.push(r.ts);
-      samples.set(r.q, arr);
-    }
-    curveBuckets = fitSkillCurve(samples, D.steps);
-  }
   const byQ = new Map(aggs.map((a) => [a.q, a]));
   const payload = {
-    dim,
-    buckets: curveBuckets
-      .filter((b) => (byQ.get(b.q)?.total ?? 0) > 0)
+    buckets: computeSkillCurve(R, STATUSES, POOL)
+      .buckets.filter((b) => (byQ.get(b.q)?.total ?? 0) > 0)
       .map((b) => {
         const a = byQ.get(b.q)!;
         return {
@@ -978,8 +908,6 @@ function buildSnapshotIndex(
   }
   const cap = (v: number | null, c: number) =>
     v == null ? -1 : Math.min(Math.floor(v), c);
-  const tenthQ = (v: number | null) =>
-    v == null ? -1 : Math.min(Math.round(v * 10), 100);
   const maps: SnapMap[] = [];
   const mapIds: number[] = [];
   for (const a of attrs) {
@@ -997,19 +925,6 @@ function buildSnapshotIndex(
       combo: a.combo == null ? -1 : Math.min(Math.floor(a.combo / 250), 10),
       ar: cap(a.ar, 10), od: cap(a.od, 10), hp: cap(a.hp, 10),
       cs: cap(a.cs, R === 3 ? 18 : 10), // mania: key count, dual stage reaches 18
-      arQ: tenthQ(a.ar),
-      odQ: tenthQ(a.od),
-      csQ: R === 3 ? cap(a.cs, 18) : tenthQ(a.cs),
-      hpQ: tenthQ(a.hp),
-      len10: a.len == null ? -1 : Math.min(Math.floor(a.len / 10), 60),
-      comboQ:
-        a.combo == null ? -1 : Math.min(Math.floor(a.combo / comboCurveStep(R)), 100),
-      month:
-        a.ranked_day == null
-          ? -1
-          : (Number(a.ranked_day.slice(0, 4)) - 2007) * 12 +
-            Number(a.ranked_day.slice(5, 7)) -
-            1,
     });
   }
 
@@ -1178,12 +1093,7 @@ statsRouter.get("/snapshot", (req, res) => {
   while (snapCaches.size > 2)
     snapCaches.delete(snapCaches.keys().next().value!);
 
-  const curveDimSel = String(req.query.curveDim ?? "sr");
-  const dimSteps =
-    curveDimSel in SNAP_DIM_INDEX
-      ? curveDimSql(R, curveDimSel).steps
-      : CURVE_STEPS;
-  res.json(replaySnapshot(R, snapCache, day, curveDimSel, dimSteps));
+  res.json(replaySnapshot(R, snapCache, day));
 });
 
 // All-time records and averages of the pool, cached by scores version like

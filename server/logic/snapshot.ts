@@ -25,14 +25,6 @@ export interface SnapMap {
   od: number;
   cs: number;
   hp: number;
-  /** fine buckets for the score-curve panel (index in its dimension, -1 unknown) */
-  arQ: number;
-  odQ: number;
-  csQ: number;
-  hpQ: number;
-  len10: number;
-  comboQ: number;
-  month: number;
 }
 
 /** [day, gradeCode 0..5, fc_state, standardised, classic, rateBucket] */
@@ -51,11 +43,11 @@ export interface SnapshotData {
 }
 
 /** The extra per-bucket gauges, on top of total/played/fc/country. */
-export const SNAP_GAUGE_KEYS = [
+const SNAP_GAUGE_KEYS = [
   "pfc", "nonfc", "ss", "gradeS", "gradeA", "gradeB", "gradeC", "gradeD",
   "onem",
 ] as const;
-export type SnapGaugeKey = (typeof SNAP_GAUGE_KEYS)[number];
+type SnapGaugeKey = (typeof SNAP_GAUGE_KEYS)[number];
 const TOP_TIERS = [1, 8, 15, 25, 50, 100] as const;
 const AGG_KEYS = [
   "total", "played", "fc", "country",
@@ -84,29 +76,15 @@ const addHit = (a: Agg, h: Hit) => {
     for (const t of TOP_TIERS) if (h.rank <= t) a[`top${t}`]++;
 };
 
-/** Score-curve x-axes the snapshot can bucket on (anything else: sr). */
-export const SNAP_DIM_INDEX: Record<string, (m: SnapMap) => number> = {
-  ar: (m) => m.arQ,
-  od: (m) => m.odQ,
-  cs: (m) => m.csQ,
-  hp: (m) => m.hpQ,
-  length: (m) => m.len10,
-  combo: (m) => m.comboQ,
-  month: (m) => m.month,
-};
-
 /**
  * Replays every map's transitions up to `day` (inclusive) and aggregates the
  * whole dashboard: per-dimension buckets, hero rows per status, grade/FC
  * counts, global tops, score and missing sums, and the re-fitted score curve.
- * `dimSteps` = bucket count of `curveDim` (CURVE_STEPS when it is "sr").
  */
 export function replaySnapshot(
   R: number,
   data: SnapshotData,
-  day: string,
-  curveDim: string,
-  dimSteps: number
+  day: string
 ): Record<string, unknown> {
   const { maps, country, bests, global } = data;
   const n = maps.length;
@@ -119,16 +97,8 @@ export function replaySnapshot(
   const rateAt = new Int8Array(n); // rate*10 of that best, 0 = not played
   const rankAt = new Int32Array(n);
   const c1At = new Uint8Array(n);
-  // The SR fit is ALWAYS computed, the missing estimates are defined against
-  // it, a second, display-only fit is added for any other selected axis.
-  const dimIdxOf: ((m: SnapMap) => number) | null =
-    Object.prototype.hasOwnProperty.call(SNAP_DIM_INDEX, curveDim)
-      ? SNAP_DIM_INDEX[curveDim]
-      : null;
   const qs: number[][] = [];
   for (let q = 0; q <= CURVE_STEPS; q++) qs.push([]);
-  const qs2: number[][] = [];
-  if (dimIdxOf) for (let q = 0; q <= dimSteps; q++) qs2.push([]);
   for (let i = 0; i < n; i++) {
     const m = maps[i];
     if (m.clear != null && m.clear <= day) {
@@ -144,10 +114,6 @@ export function replaySnapshot(
           rateAt[i] = t[5];
         }
       if (m.q >= 0 && bestStd[i] > 0) qs[m.q].push(bestStd[i]);
-      if (dimIdxOf && bestStd[i] > 0) {
-        const dq = dimIdxOf(m);
-        if (dq >= 0 && dq <= dimSteps) qs2[dq].push(bestStd[i]);
-      }
       const ct = country[i];
       if (ct)
         for (let k = 0; k < ct.length; k++) {
@@ -167,10 +133,6 @@ export function replaySnapshot(
   const byQ = new Map<number, number[]>();
   for (let q = 0; q <= CURVE_STEPS; q++) if (qs[q].length) byQ.set(q, qs[q]);
   const curve = fitSkillCurve(byQ);
-  const byQ2 = new Map<number, number[]>();
-  if (dimIdxOf)
-    for (let q = 0; q <= dimSteps; q++) if (qs2[q].length) byQ2.set(q, qs2[q]);
-  const dispCurve = dimIdxOf ? fitSkillCurve(byQ2, dimSteps) : curve;
 
   // Buckets are small integers: plain arrays instead of Map.get() 1.2M times
   const AGG_LEN = 19; // mania "CS" (key count) reaches 18
@@ -183,12 +145,11 @@ export function replaySnapshot(
   const byYear = new Map<string, Agg>(); // the only non-numeric dimension
   // hero rows (All / Ranked / Loved) need the same gauges as the dists
   const byStatus = { ranked: mkAgg(), loved: mkAgg() };
-  // per-band aggregates for the historical curve panel, indexed by the
-  // dimension it is looking at (SR by default)
-  const curveTotal = new Int32Array(dimSteps + 1);
-  const curvePlayed = new Int32Array(dimSteps + 1);
-  const curveMissC = new Float64Array(dimSteps + 1);
-  const curveMissW = new Float64Array(dimSteps + 1);
+  // per-band aggregates for the historical curve panel
+  const curveTotal = new Int32Array(CURVE_STEPS + 1);
+  const curvePlayed = new Int32Array(CURVE_STEPS + 1);
+  const curveMissC = new Float64Array(CURVE_STEPS + 1);
+  const curveMissW = new Float64Array(CURVE_STEPS + 1);
   let missing = 0;
   let missingClassic = 0;
   let missingWither = 0;
@@ -212,27 +173,18 @@ export function replaySnapshot(
     const onemd = m.onem != null && m.onem <= day;
     const rank = inCat ? rankAt[i] : 0;
 
-    if (inCat) {
-      // the panel aggregates follow the SELECTED dimension (a map with an
-      // unknown SR still lands in its AR/length/... band, like the live
-      // curve); the missing itself stays defined against the SR curve
-      const dq = dimIdxOf ? dimIdxOf(m) : m.q;
-      const inBand = dq >= 0 && dq <= dimSteps;
-      if (inBand) {
-        curveTotal[dq]++;
-        if (cleared) curvePlayed[dq]++;
-      }
-      if (m.q >= 0) {
-        const pred = curve[m.q].value;
-        const mc = Math.max(0, classicFromStandardised(R, pred, m.n) - bestClassic[i]);
-        missing += Math.max(0, pred - bestStd[i]);
-        missingClassic += mc;
-        if (inBand) curveMissC[dq] += mc;
-        if (R === 0 && m.n > 0) {
-          const mw = Math.max(0, witherScore(pred, m.n) - witherScore(bestStd[i], m.n));
-          missingWither += mw;
-          if (inBand) curveMissW[dq] += mw;
-        }
+    if (inCat && m.q >= 0) {
+      curveTotal[m.q]++;
+      if (cleared) curvePlayed[m.q]++;
+      const pred = curve[m.q].value;
+      const mc = Math.max(0, classicFromStandardised(R, pred, m.n) - bestClassic[i]);
+      missing += Math.max(0, pred - bestStd[i]);
+      missingClassic += mc;
+      curveMissC[m.q] += mc;
+      if (R === 0 && m.n > 0) {
+        const mw = Math.max(0, witherScore(pred, m.n) - witherScore(bestStd[i], m.n));
+        missingWither += mw;
+        curveMissW[m.q] += mw;
       }
     }
     if (inCat && cleared) {
@@ -308,8 +260,7 @@ export function replaySnapshot(
       missingWither: Math.round(missingWither),
     },
     // same shape as /skill-curve, so the panel just swaps its source
-    curveDim,
-    curve: dispCurve
+    curve: curve
       .filter((b) => curveTotal[b.q] > 0)
       .map((b) => ({
         q: b.q,
