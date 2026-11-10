@@ -6,8 +6,8 @@ import type { DashScope } from "../api/scope";
 import { fetchSessions } from "../api/sessions";
 import { fmtNum } from "../lib/format";
 import { useDisplayPrefs } from "../lib/prefs";
-import type { PoolMode } from "../types";
 import { witherLevel, witherXpTotal } from "../lib/wither";
+import type { PoolMode } from "../types";
 import { StripSkeleton } from "../ui/Skeleton";
 
 const mmss = (s: number) =>

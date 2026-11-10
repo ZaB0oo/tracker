@@ -1,5 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * Places a hover tooltip by MEASURING it: rendered fixed, above the anchor

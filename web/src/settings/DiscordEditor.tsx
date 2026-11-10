@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { type DiscordTemplate, fetchDiscordSample, postSettings } from "../api/settings";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
+import { useEscape } from "../lib/useEscape";
+import { DiscordPreview, relTime } from "./DiscordPreview";
 import {
   type Chip,
   PALETTE_GROUPS,
@@ -13,8 +15,6 @@ import {
   serializeBody,
   serializeLine,
 } from "./discordTemplate";
-import { useEscape } from "../lib/useEscape";
-import { DiscordPreview, relTime } from "./DiscordPreview";
 
 /** where a drag started: the palette, or a chip already in the layout */
 type DragSrc =

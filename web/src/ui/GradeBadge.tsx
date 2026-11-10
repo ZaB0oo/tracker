@@ -3,14 +3,14 @@
  * exposed as data URLs so they can be embedded both in the DOM (<img>) and
  * inside the share-card SVG (<image href>), which survives the PNG export.
  */
-import xh from "../assets/grades/xh.svg?raw";
-import x from "../assets/grades/x.svg?raw";
-import sh from "../assets/grades/sh.svg?raw";
-import s from "../assets/grades/s.svg?raw";
 import a from "../assets/grades/a.svg?raw";
 import b from "../assets/grades/b.svg?raw";
 import c from "../assets/grades/c.svg?raw";
 import d from "../assets/grades/d.svg?raw";
+import s from "../assets/grades/s.svg?raw";
+import sh from "../assets/grades/sh.svg?raw";
+import x from "../assets/grades/x.svg?raw";
+import xh from "../assets/grades/xh.svg?raw";
 
 const RAW: Record<string, string> = { XH: xh, X: x, SH: sh, S: s, A: a, B: b, C: c, D: d };
 

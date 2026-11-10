@@ -1,4 +1,4 @@
-import type React from "react";
+import React from "react";
 
 /** Context-menu position, flipped up/left near the viewport edges so the menu
  * never opens off-screen (e.g. right-click on a bottom row). */

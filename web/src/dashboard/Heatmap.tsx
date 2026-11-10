@@ -4,15 +4,15 @@ import { fetchDaily, fetchTimeline, type TimelinePoint } from "../api/dashboard"
 import { type ClearRow, fetchClears } from "../api/history";
 import type { DashScope } from "../api/scope";
 import { fetchSessionScores } from "../api/sessions";
-import { ctxMenuStyle } from "../ui/ctxmenu";
 import { fmtCompact, fmtDate, fmtNum } from "../lib/format";
 import { mapUrl } from "../lib/rulesets";
-import type { PoolMode } from "../types";
 import { useTipPlacement } from "../lib/useTipPlacement";
-import { GradeBadge } from "../ui/GradeBadge";
 import { MapModal } from "../maps/MapModal";
-import { PlayScatter } from "./PlayScatter";
+import type { PoolMode } from "../types";
+import { ctxMenuStyle } from "../ui/ctxmenu";
+import { GradeBadge } from "../ui/GradeBadge";
 import { PanelSkeleton } from "../ui/Skeleton";
+import { PlayScatter } from "./PlayScatter";
 
 const CELL = 12;
 const GAP = 3;

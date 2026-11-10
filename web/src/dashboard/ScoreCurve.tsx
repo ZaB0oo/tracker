@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { memo, useState } from "react";
 import { fetchSkillCurve } from "../api/dashboard";
 import type { DashScope } from "../api/scope";
-import { fmtNum } from "../lib/format";
 import { tipPos } from "../lib/chart";
+import { fmtNum } from "../lib/format";
 import { useDisplayPrefs } from "../lib/prefs";
 import type { Filters, PoolMode, SkillCurveBucket } from "../types";
 

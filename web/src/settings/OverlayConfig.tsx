@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { fetchMetrics } from "../api/metrics";
-import type { PoolMode } from "../types";
 import { useEscape } from "../lib/useEscape";
+import type { PoolMode } from "../types";
 import { KeysChips } from "../ui/KeysChips";
 import { PoolSeg } from "../ui/PoolSeg";
 

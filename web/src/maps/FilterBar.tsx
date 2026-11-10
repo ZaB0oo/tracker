@@ -7,11 +7,11 @@ import {
   lazerImport,
 } from "../api/maps";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
-import { appAlert } from "../ui/dialogs";
 import { displayGrade } from "../lib/format";
-import { getLocal } from "../lib/storage";
 import { RULESET_HIT_FIELDS, rulesetStatFields } from "../lib/rulesets";
+import { getLocal } from "../lib/storage";
 import { DEFAULT_FILTERS, type Filters, GRADE_ORDER } from "../types";
+import { appAlert } from "../ui/dialogs";
 import { KeysChips } from "../ui/KeysChips";
 import { NamePrompt } from "../ui/NamePrompt";
 import { PoolSeg } from "../ui/PoolSeg";

@@ -4,8 +4,8 @@ import { fetchMapNames, fetchScatter, type ScatterPoint } from "../api/dashboard
 import type { DashScope } from "../api/scope";
 import { fmtNum } from "../lib/format";
 import { ACC_FLOOR, makeInView, niceStep, scatterExtent, type Zoom } from "../lib/scatterMath";
-import { FC_LABELS, GRADE_ORDER, type PoolMode } from "../types";
 import { MapModal } from "../maps/MapModal";
+import { FC_LABELS, GRADE_ORDER, type PoolMode } from "../types";
 import { PanelSkeleton } from "../ui/Skeleton";
 
 // logical drawing space: the canvas is sized to the element's real width at

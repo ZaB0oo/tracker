@@ -9,15 +9,15 @@ import {
   postMetricDiscord,
   reorderMetrics,
 } from "../api/metrics";
-import { ctxMenuStyle } from "../ui/ctxmenu";
-import { appConfirm } from "../ui/dialogs";
 import { displayGrade, fmtCompact, fmtDate, fmtNum } from "../lib/format";
 import { mapUrl } from "../lib/rulesets";
+import { MapModal } from "../maps/MapModal";
 import type { PoolMode } from "../types";
-import { EvoChart } from "./EvoChart";
+import { ctxMenuStyle } from "../ui/ctxmenu";
+import { appConfirm } from "../ui/dialogs";
 import { GradeBadge } from "../ui/GradeBadge";
 import { MissingIcon } from "../ui/Icons";
-import { MapModal } from "../maps/MapModal";
+import { EvoChart } from "./EvoChart";
 import { MetricBuilder } from "./MetricBuilder";
 
 /** Map identity carried by pp-top rows (context menu / details). */

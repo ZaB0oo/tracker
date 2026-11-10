@@ -10,9 +10,11 @@ import {
 import type { DashScope } from "../api/scope";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
 import { displayGrade, fmtNum } from "../lib/format";
-import { getLocal } from "../lib/storage";
 import { useDisplayPrefs } from "../lib/prefs";
 import { rulesetStatFields } from "../lib/rulesets";
+import { getLocal } from "../lib/storage";
+import { useTipPlacement } from "../lib/useTipPlacement";
+import { useHidden } from "../lib/visibility";
 import {
   type Bucket,
   type DistCounts,
@@ -24,14 +26,12 @@ import {
   type PoolMode,
   type Stats,
 } from "../types";
-import { useTipPlacement } from "../lib/useTipPlacement";
-import { useHidden } from "../lib/visibility";
-import { AccScatterPanel } from "./AccScatter";
 import { GradeBadge } from "../ui/GradeBadge";
-import { HeatmapPanel } from "./Heatmap";
 import { KeysChips } from "../ui/KeysChips";
-import { PacksPanel } from "./PacksPanel";
 import { PoolSeg } from "../ui/PoolSeg";
+import { AccScatterPanel } from "./AccScatter";
+import { HeatmapPanel } from "./Heatmap";
+import { PacksPanel } from "./PacksPanel";
 import { HeroRecords } from "./Records";
 import { ScoreCurvePanel } from "./ScoreCurve";
 import { SessionsPanel } from "./SessionsPanel";

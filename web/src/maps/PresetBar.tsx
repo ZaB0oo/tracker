@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { normalizeFilters, type Filters } from "../types";
 import type { SortSpec } from "../App";
-import { NamePrompt } from "../ui/NamePrompt";
+import { type Filters, normalizeFilters } from "../types";
 import { appConfirm } from "../ui/dialogs";
+import { NamePrompt } from "../ui/NamePrompt";
 
 interface SavedPreset {
   label: string;

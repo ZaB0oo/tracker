@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
-import { fmtNum } from "../lib/format";
 import { tipPos } from "../lib/chart";
+import { fmtNum } from "../lib/format";
 
 /** Rounds up to a "nice" value (1/2/5 × 10^k) for the axes. */
 function niceCeil(v: number): number {

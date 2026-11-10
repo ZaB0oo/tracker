@@ -4,10 +4,10 @@ import { fetchAuthStatus, postLogout } from "../api/account";
 import { fetchSyncStatus, postClearErrors, postSync } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
 import { fmtNum, fmtTime } from "../lib/format";
-import type { PoolMode } from "../types";
+import { ShareCard } from "../maps/ShareCard";
 import { AdvancedSettings } from "../settings/AdvancedSettings";
 import { OverlayConfig } from "../settings/OverlayConfig";
-import { ShareCard } from "../maps/ShareCard";
+import type { PoolMode } from "../types";
 
 
 /** Labels + toasts per action (start / result). `lbl` = "#1 FR", "#1 US"… */

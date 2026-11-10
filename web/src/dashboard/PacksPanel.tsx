@@ -8,14 +8,14 @@ import {
   postPacksImport,
 } from "../api/packs";
 import type { DashScope } from "../api/scope";
-import { ctxMenuStyle } from "../ui/ctxmenu";
 import { fmtDate, fmtNum } from "../lib/format";
 import { mapUrl } from "../lib/rulesets";
-import { FC_LABELS, type PoolMode } from "../types";
 import { useEscape } from "../lib/useEscape";
 import { useTipPlacement } from "../lib/useTipPlacement";
-import { GradeBadge } from "../ui/GradeBadge";
 import { MapModal } from "../maps/MapModal";
+import { FC_LABELS, type PoolMode } from "../types";
+import { ctxMenuStyle } from "../ui/ctxmenu";
+import { GradeBadge } from "../ui/GradeBadge";
 import { PanelSkeleton } from "../ui/Skeleton";
 
 const TYPE_LABELS: Record<string, string> = {

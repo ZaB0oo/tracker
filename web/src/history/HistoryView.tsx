@@ -7,12 +7,12 @@ import {
   fetchGlobalHistory,
 } from "../api/history";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
-import { ctxMenuStyle } from "../ui/ctxmenu";
 import { displayGrade, fmtDateTime, fmtNum } from "../lib/format";
 import { mapUrl } from "../lib/rulesets";
-import { FC_LABELS } from "../types";
-import { GradeBadge } from "../ui/GradeBadge";
 import { MapModal } from "../maps/MapModal";
+import { FC_LABELS } from "../types";
+import { ctxMenuStyle } from "../ui/ctxmenu";
+import { GradeBadge } from "../ui/GradeBadge";
 
 /** Shared placeholder: the three history tabs page over big tables. */
 function HistorySkeleton() {

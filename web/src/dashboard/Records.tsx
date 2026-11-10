@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { memo, useState } from "react";
 import { fetchRecords, type RecordEntry } from "../api/dashboard";
 import type { DashScope } from "../api/scope";
-import { ctxMenuStyle } from "../ui/ctxmenu";
 import { fmtDate, fmtNum } from "../lib/format";
 import { mapUrl } from "../lib/rulesets";
-import type { PoolMode } from "../types";
 import { MapModal } from "../maps/MapModal";
+import type { PoolMode } from "../types";
+import { ctxMenuStyle } from "../ui/ctxmenu";
 import { PanelSkeleton } from "../ui/Skeleton";
 
 const cover = (setId: number) =>

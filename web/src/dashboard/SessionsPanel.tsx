@@ -7,15 +7,15 @@ import {
   type SessionEntry,
   type SessionScore,
 } from "../api/sessions";
-import { ctxMenuStyle } from "../ui/ctxmenu";
 import { displayGrade, fmtCompact, fmtDate, fmtNum, fmtTime } from "../lib/format";
-import { getLocal } from "../lib/storage";
 import { mapUrl } from "../lib/rulesets";
-import { FC_LABELS, GRADE_ORDER, type PoolMode } from "../types";
-import { GradeBadge } from "../ui/GradeBadge";
+import { getLocal } from "../lib/storage";
 import { MapModal } from "../maps/MapModal";
-import { PlayScatter } from "./PlayScatter";
+import { FC_LABELS, GRADE_ORDER, type PoolMode } from "../types";
+import { ctxMenuStyle } from "../ui/ctxmenu";
+import { GradeBadge } from "../ui/GradeBadge";
 import { PanelSkeleton } from "../ui/Skeleton";
+import { PlayScatter } from "./PlayScatter";
 
 /** "1h07" / "23m" from seconds */
 const dur = (sec: number) => {

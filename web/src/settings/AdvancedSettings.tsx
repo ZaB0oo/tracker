@@ -9,9 +9,9 @@ import {
 } from "../api/settings";
 import { postImportAny, postSync, postVerifyDump } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
-import { appConfirm } from "../ui/dialogs";
 import { RULESET_NAMES } from "../lib/rulesets";
 import { useEscape } from "../lib/useEscape";
+import { appConfirm } from "../ui/dialogs";
 import { DiscordEditor } from "./DiscordEditor";
 
 // Electron bridge (desktop/preload.cjs): native file picker + dialogs.

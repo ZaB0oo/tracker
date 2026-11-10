@@ -1,7 +1,7 @@
 import { displayGrade, fmtNum, ppText } from "../lib/format";
 import { rulesetStatFields } from "../lib/rulesets";
-import { FC_LABELS, type MapDetail } from "../types";
 import { useEscape } from "../lib/useEscape";
+import { FC_LABELS, type MapDetail } from "../types";
 
 type ScoreRow = MapDetail["scores"][number];
 

@@ -6,9 +6,9 @@ import { useCountryCode } from "../lib/country";
 import { fmtNum } from "../lib/format";
 import { useDisplayPrefs } from "../lib/prefs";
 import { modeIcon, RULESET_NAMES } from "../lib/rulesets";
-import { GRADE_ORDER, type PoolMode } from "../types";
 import { useEscape } from "../lib/useEscape";
 import { witherLevel, witherXpTotal } from "../lib/wither";
+import { GRADE_ORDER, type PoolMode } from "../types";
 import { gradeDataUrl } from "../ui/GradeBadge";
 
 // Layout constants (SVG units), mirrors the reference card:
