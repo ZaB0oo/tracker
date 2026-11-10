@@ -1,18 +1,16 @@
-import express from "express";
-import path from "node:path";
-import fs from "node:fs";
-import { gzipSync } from "node:zlib";
-import { fileURLToPath } from "node:url";
-import { config } from "./config.js";
-import { closeDb, getDb } from "./db/db.js";
-import { router } from "./routes.js";
-import { startCatalogRefresh, startPolling } from "./sync/daemon.js";
+/**
+ * Server entry point: opens the database, repairs what older versions left
+ * behind, serves the API and the web UI, then starts the background tasks.
+ */
+import { createApp } from "./app.js";
+import { applyOAuthOverrides, config } from "./config.js";
+import { closeDb, getDb, getState } from "./db/db.js";
+import { cleanupPreLeaderboardScores, repairBestPointers, repairZeroComboFc } from "./logic/repo.js";
+import { getCurrentRpm } from "./osu/api.js";
 import { startPpBackfill } from "./osu/ppFill.js";
 import { startSrBackfill } from "./osu/srFill.js";
-import { getCurrentRpm } from "./osu/api.js";
-import { apiGuard } from "./guards.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { startPolling } from "./sync/poll.js";
+import { startCatalogRefresh } from "./sync/scheduler.js";
 
 // Node kills the process on any unhandled promise rejection: one failing
 // background task (backfill resume, sweep kick-off, …) must not take the
@@ -26,76 +24,15 @@ process.on("uncaughtException", (e) => {
   console.error("[server] uncaught exception:", e);
 });
 
-const app = express();
-app.use(express.json());
-// Host allowlist + cross-origin refusal on mutating requests (see guards.ts):
-// the API is unauthenticated, this is what keeps a web page out of it.
-app.use("/api", apiGuard);
-// gzip for the JSON payloads (the timeline alone is ~1MB): plain node:zlib
-// instead of a middleware dependency, applied only above a size floor
-app.use("/api", (req, res, next) => {
-  if (!/\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) return next();
-  const json = res.json.bind(res);
-  res.json = (body: unknown) => {
-    const buf = Buffer.from(JSON.stringify(body));
-    if (buf.length < 8192) return json(body);
-    res.setHeader("Content-Encoding", "gzip");
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Vary", "Accept-Encoding");
-    res.send(gzipSync(buf, { level: 6 }));
-    return res;
-  };
-  next();
-});
-app.use("/api", router);
+const app = createApp();
 
-// In prod (npm run build && npm start) we serve the built frontend.
-const webDist = path.resolve(__dirname, "../../web/dist");
-if (fs.existsSync(webDist)) {
-  app.use(express.static(webDist));
-  app.get(/^(?!\/api).*/, (_req, res) =>
-    res.sendFile(path.join(webDist, "index.html"))
-  );
-}
-
-// Staged DB import (Settings → Import database) is applied by getDb(), the only
-// place that opens the file, this call also creates the schema on first launch.
+// Opens the file: applies a staged import (Settings → Import database), creates
+// the schema on first launch and runs the migrations.
 getDb();
-
-// Startup repair: drop stored scores osu! does not honor (played while the
-// map had no leaderboard) and recompute the affected bests. No-op when clean.
-import { cleanupPreLeaderboardScores, repairBestPointers, repairZeroComboFc } from "./logic/repo.js";
-const cleaned = cleanupPreLeaderboardScores();
-if (cleaned.deleted > 0)
-  console.log(
-    `[db] cleanup: ${cleaned.deleted} pre-leaderboard score(s) removed on ${cleaned.maps} map(s)`
-  );
-// Startup repair: phantom perfect FCs minted by the max_combo = 0 sentinel.
-const fcFix = repairZeroComboFc();
-if (fcFix.scores > 0)
-  console.log(
-    `[db] repair: fc_state of ${fcFix.scores} score(s) on ${fcFix.maps} map(s) without a combo reference recomputed`
-  );
-// One-shot: best pointers re-selected on the standardised score.
-const bestFix = repairBestPointers();
-if (bestFix > 0) console.log(`[db] repair: best pointer of ${bestFix} map(s) re-selected`);
-
-// Desktop shell shutdown: checkpoint and close the database before exiting,
-// so the -wal/-shm files do not linger (utilityProcess message channel).
-const parentPort = (
-  process as unknown as {
-    parentPort?: { on(ev: "message", cb: (e: { data: unknown }) => void): void };
-  }
-).parentPort;
-parentPort?.on("message", (e) => {
-  if ((e.data as { type?: string } | null)?.type !== "shutdown") return;
-  closeDb();
-  process.exit(0);
-});
+runStartupRepairs();
+listenForDesktopShutdown();
 
 // OAuth settings saved from the UI (take priority over .env)
-import { getState } from "./db/db.js";
-import { applyOAuthOverrides } from "./config.js";
 applyOAuthOverrides({
   clientId: getState("oauth_client_id"),
   clientSecret: getState("oauth_client_secret"),
@@ -144,3 +81,39 @@ server.on("error", (e: NodeJS.ErrnoException) => {
   }
   throw e;
 });
+
+/** One-shot and idempotent repairs of what older versions stored. No-ops when clean. */
+function runStartupRepairs(): void {
+  // scores osu! does not honor (played while the map had no leaderboard)
+  const cleaned = cleanupPreLeaderboardScores();
+  if (cleaned.deleted > 0)
+    console.log(
+      `[db] cleanup: ${cleaned.deleted} pre-leaderboard score(s) removed on ${cleaned.maps} map(s)`
+    );
+  // phantom perfect FCs minted by the max_combo = 0 sentinel
+  const fcFix = repairZeroComboFc();
+  if (fcFix.scores > 0)
+    console.log(
+      `[db] repair: fc_state of ${fcFix.scores} score(s) on ${fcFix.maps} map(s) without a combo reference recomputed`
+    );
+  // best pointers re-selected on the standardised score
+  const bestFix = repairBestPointers();
+  if (bestFix > 0) console.log(`[db] repair: best pointer of ${bestFix} map(s) re-selected`);
+}
+
+/**
+ * Desktop shell shutdown: checkpoint and close the database before exiting,
+ * so the -wal/-shm files do not linger (utilityProcess message channel).
+ */
+function listenForDesktopShutdown(): void {
+  const parentPort = (
+    process as unknown as {
+      parentPort?: { on(ev: "message", cb: (e: { data: unknown }) => void): void };
+    }
+  ).parentPort;
+  parentPort?.on("message", (e) => {
+    if ((e.data as { type?: string } | null)?.type !== "shutdown") return;
+    closeDb();
+    process.exit(0);
+  });
+}

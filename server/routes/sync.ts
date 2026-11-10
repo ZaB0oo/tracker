@@ -1,32 +1,32 @@
 import { Router } from "express";
 import { config } from "../config.js";
-import { saveScores } from "../logic/repo.js";
-import type { SoloScore } from "../osu/types.js";
-import { packSeedCounts } from "../logic/rulesets.js";
 import { getActiveRulesets, getDb, getStartedRulesets, setState, sqlIn } from "../db/db.js";
-import { isUserConnected } from "../osu/api.js";
 import { isLoopback } from "../guards.js";
+import { saveScores } from "../logic/repo.js";
+import { packSeedCounts } from "../logic/rulesets.js";
+import { isUserConnected } from "../osu/api.js";
+import type { SoloScore } from "../osu/types.js";
 import {
-  clearSyncErrors,
-  ensureCatalogComplete,
-  enrichCatalog,
-  getDaemonStatus,
-  importSetById,
   pauseBackfill,
-  pauseCountrySweep,
-  pauseGlobalSweep,
-  pollRecentScores,
   recomputeAllBests,
   refetchSetScores,
-  refreshCatalogDelta,
   resumeBackfill,
+} from "../sync/backfill.js";
+import {
+  enrichCatalog,
+  ensureCatalogComplete,
+  importSetById,
+  refreshCatalogDelta,
   runCatalogRepair,
   runDumpVerify,
-  runCountrySweep,
-  runGlobalSweep,
-  runPipeline,
   verifyYearAndBackfill,
-} from "../sync/daemon.js";
+} from "../sync/catalogTasks.js";
+import { pauseCountrySweep, runCountrySweep } from "../sync/checks/country.js";
+import { pauseGlobalSweep, runGlobalSweep } from "../sync/checks/global.js";
+import { runPipeline } from "../sync/scheduler.js";
+import { pollRecentScores } from "../sync/poll.js";
+import { clearSyncErrors } from "../sync/status.js";
+import { getDaemonStatus } from "../sync/statusReport.js";
 
 export const syncRouter = Router();
 

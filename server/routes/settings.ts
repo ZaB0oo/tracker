@@ -1,31 +1,23 @@
-import express, { Router } from "express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import express, { Router } from "express";
 import { applyOAuthOverrides, config } from "../config.js";
 import { getActiveRulesets, getDb, getState, setState } from "../db/db.js";
-import {
-  applyApiRpm,
-  getCurrentRpm,
-  logoutUser,
-  MAX_RPM,
-  resetAuthTokens,
-} from "../osu/api.js";
-import {
-  applyPollInterval,
-  getCountryRecheckHours,
-  getGlobalRecheckHours,
-} from "../sync/daemon.js";
-import { getDisplayPrefs, setDisplayPrefs } from "../prefs.js";
 import { isLoopback } from "../guards.js";
 import {
-  getDiscordSettings,
   DEFAULT_TEMPLATE,
+  getDiscordSettings,
   sampleBestPreview,
   sendTest,
   sendTestBest,
   setDiscordSettings,
 } from "../notify/discord.js";
+import { applyApiRpm, getCurrentRpm, logoutUser, MAX_RPM, resetAuthTokens } from "../osu/api.js";
+import { getDisplayPrefs, setDisplayPrefs } from "../prefs.js";
+import { getCountryRecheckHours } from "../sync/checks/country.js";
+import { getGlobalRecheckHours } from "../sync/checks/global.js";
+import { applyPollInterval } from "../sync/poll.js";
 
 export const settingsRouter = Router();
 

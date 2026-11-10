@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { getState, setState } from "../db/db.js";
+import { parseRulesetParam } from "../logic/rulesets.js";
 import {
   exchangeAuthCode,
   fetchUserProfile,
@@ -7,12 +8,10 @@ import {
   getStoredProfile,
   isUserConnected,
   logoutUser,
-  profileKey,
   refreshStoredProfile,
   type StoredProfile,
 } from "../osu/api.js";
-import { parseRulesetParam } from "../logic/rulesets.js";
-import { runCountrySweep } from "../sync/daemon.js";
+import { runCountrySweep } from "../sync/checks/country.js";
 
 // User OAuth (country leaderboards, requires supporter)
 export const authRouter = Router();

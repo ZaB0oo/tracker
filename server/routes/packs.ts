@@ -9,7 +9,7 @@ import { config } from "../config.js";
 import { getDb } from "../db/db.js";
 import { keysWhere, parseRulesetParam, poolWhere, statusIn } from "../logic/rulesets.js";
 import { scoresVersion } from "../logic/scoreSql.js";
-import { runPacksImport } from "../sync/daemon.js";
+import { runPacksImport } from "../sync/catalogTasks.js";
 
 export const packsRouter = Router();
 
