@@ -5,6 +5,7 @@ import { fetchVersion } from "./api/sync";
 import { Dashboard } from "./dashboard/Dashboard";
 import { HistoryView } from "./history/HistoryView";
 import { modeIcon } from "./lib/rulesets";
+import { getLocal } from "./lib/storage";
 import { FilterBar } from "./maps/FilterBar";
 import { PresetBar } from "./maps/PresetBar";
 import { ScoreTable } from "./maps/ScoreTable";
@@ -16,7 +17,13 @@ import { SyncBar } from "./sync/SyncBar";
 import { DEFAULT_FILTERS, type Filters, normalizeFilters } from "./types";
 
 export type SortSpec = { id: string; desc: boolean }[];
-type View = "table" | "metrics" | "history" | "dashboard";
+const VIEWS = [
+  ["table", "Maps"],
+  ["metrics", "Metrics"],
+  ["history", "History"],
+  ["dashboard", "Dashboard"],
+] as const;
+type View = (typeof VIEWS)[number][0];
 
 // Separate windows: ?activity=1 => full-screen feed, ?overlay=1 => OBS overlay
 const isActivityWindow = new URLSearchParams(window.location.search).has("activity");
@@ -51,7 +58,14 @@ export default function App() {
     localStorage.setItem("filters", JSON.stringify(filters));
   }, [filters]);
   const [sort, setSort] = useState<SortSpec>([{ id: "missing", desc: true }]);
-  const [view, setView] = useState<View>("table");
+  // the app reopens on the tab it was left on
+  const [view, setView] = useState<View>(() => {
+    const v = getLocal("view");
+    return VIEWS.some(([id]) => id === v) ? (v as View) : "table";
+  });
+  useEffect(() => {
+    localStorage.setItem("view", view);
+  }, [view]);
   const ruleset = filters.ruleset;
   const switchRuleset = (r: number) =>
     // filters are pool-specific: switching mode resets them (like a drill-down).
@@ -127,14 +141,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        {(
-          [
-            ["table", "Maps"],
-            ["metrics", "Metrics"],
-            ["history", "History"],
-            ["dashboard", "Dashboard"],
-          ] as [View, string][]
-        ).map(([v, label]) => (
+        {VIEWS.map(([v, label]) => (
           <button
             key={v}
             className={`tab ${view === v ? "active" : ""}`}

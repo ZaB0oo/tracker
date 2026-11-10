@@ -380,16 +380,6 @@ export function SyncBar({
                     <span className="avatar-ko">osu! account not connected</span>
                   )}
                 </div>
-                <button
-                  className="gear-btn"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setAdvancedOpen(true);
-                  }}
-                  title="Settings: sync intervals, osu! OAuth, Discord, integrations, maintenance"
-                >
-                  ⚙
-                </button>
               </div>
               {!connected && (
                 <button
@@ -403,6 +393,15 @@ export function SyncBar({
                 </button>
               )}
 
+              <button
+                onClick={() => {
+                  setMenuOpen(false);
+                  setAdvancedOpen(true);
+                }}
+                title="Sync intervals, osu! account, Discord, integrations, maintenance"
+              >
+                Settings
+              </button>
               <button
                 onClick={() => {
                   setMenuOpen(false);

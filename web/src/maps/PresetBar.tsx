@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { SortSpec } from "../App";
-import { type Filters, normalizeFilters } from "../types";
+import { DEFAULT_FILTERS, type Filters, normalizeFilters } from "../types";
 import { appConfirm } from "../ui/dialogs";
 import { NamePrompt } from "../ui/NamePrompt";
 
@@ -9,6 +9,34 @@ interface SavedPreset {
   filters: Filters;
   sort: SortSpec;
 }
+
+/** Ready-made searches: what they filter on, on top of the current mode and pool. */
+const QUICK_FILTERS: { label: string; title: string; filters: Partial<Filters>; sort: SortSpec }[] = [
+  {
+    label: "Unplayed",
+    title: "Maps without a pass, easiest first",
+    filters: { played: "unplayed" },
+    sort: [{ id: "star_rating", desc: false }],
+  },
+  {
+    label: "FC within reach",
+    title: "Best is not an FC, with 2 misses at most",
+    filters: { fcState: ["2"], hits: { miss: { min: "", max: "2" } } },
+    sort: [{ id: "star_rating", desc: false }],
+  },
+  {
+    label: "Snipe list",
+    title: "Played maps whose country #1 is not yours",
+    filters: { countryFirst: "no" },
+    sort: [{ id: "star_rating", desc: false }],
+  },
+  {
+    label: "Most to gain",
+    title: "Played maps with the most score left",
+    filters: { played: "played" },
+    sort: [{ id: "missing", desc: true }],
+  },
+];
 
 function loadCustom(): SavedPreset[] {
   try {
@@ -45,16 +73,31 @@ export function PresetBar({
     localStorage.setItem("customPresets", JSON.stringify(next));
   };
 
+  // what you look at (mode, ruleset, pool, keys) is not a filter: a quick
+  // filter replaces the filters and keeps the rest
+  const applyQuick = (q: (typeof QUICK_FILTERS)[number]) =>
+    onApply(
+      {
+        ...DEFAULT_FILTERS,
+        mode: filters.mode,
+        ruleset: filters.ruleset,
+        pool: filters.pool,
+        keys: filters.keys,
+        ...q.filters,
+      },
+      q.sort
+    );
+
   return (
     <div className="presetbar">
-      <span className="presetbar-label" title="Predefined searches: filters + sort in one click">
+      <span className="presetbar-label" title="Searches in one click: filters and sort">
         Presets
       </span>
-      {custom.length === 0 && (
-        <span className="presetbar-empty">
-          none yet: set up filters and save them here
-        </span>
-      )}
+      {QUICK_FILTERS.map((q) => (
+        <button key={q.label} className="chip chip-quick" title={q.title} onClick={() => applyQuick(q)}>
+          {q.label}
+        </button>
+      ))}
       {custom.map((p) => (
         <span key={p.label} className="chip chip-custom">
           <button className="chip-apply" onClick={() => onApply(normalizeFilters({ ...p.filters, mode: filters.mode }), p.sort)}>
