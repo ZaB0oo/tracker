@@ -1,22 +1,9 @@
 import { Router } from "express";
 import { getDb } from "../db/db.js";
-import { keysWhere, parseRulesetParam, poolWhere, statusIn } from "../logic/rulesets.js";
+import { parseRulesetParam } from "../logic/rulesets.js";
 import { PP_SQL } from "../logic/scoreSql.js";
 import { fillSrMods } from "./metrics.js";
-
-/** pool + mania keys + status scope, shared by the day/history queries */
-function clearsScope(
-  R: number,
-  q: Record<string, string | undefined>
-): { POOL: string; STATUSES: string } {
-  const keys = keysWhere(R, q.keys);
-  const pool = poolWhere(R, q.pool);
-  return {
-    POOL: keys ? `${pool} AND ${keys}` : pool,
-    STATUSES:
-      statusIn(String(q.scope ?? "")),
-  };
-}
+import { viewScope } from "./scope.js";
 
 export const historyRouter = Router();
 
@@ -47,8 +34,7 @@ const CLEARS_SELECT = `SELECT s.id, s.ended_at, s.rank, s.accuracy, s.total_scor
 historyRouter.get("/clears", (req, res) => {
   const db = getDb();
   const q = req.query as Record<string, string | undefined>;
-  const R = parseRulesetParam(q.ruleset);
-  const { POOL, STATUSES } = clearsScope(R, q);
+  const { R, POOL, STATUSES } = viewScope(req);
   const { limit, offset } = paging(q);
   const day = q.day && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : null;
 

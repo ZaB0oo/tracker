@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../../db/db.js";
-import { scoresVersion } from "../../logic/scoreSql.js";
-import { dashboardScope } from "./scope.js";
+import { readCache } from "../readCache.js";
+import { viewScope, type ViewScope } from "../scope.js";
 
 export const timelineRouter = Router();
 
@@ -13,27 +13,18 @@ export const timelineRouter = Router();
  * at once so the time-machine slider is instant client-side. Cached by scores
  * version.
  */
-// Keyed by ruleset AND pool, not by scores version alone: a single slot served
-// the first requesting mode's series to every other tab (osu! history under a
-// mania tab).
-const timelineCache = new Map<string, { version: string; payload: unknown }>();
+// each entry is ~1 MB: capped like the snapshot index
+const cached = readCache<unknown>({ max: 4 });
 
 const TIERS = ["D", "C", "B", "A", "S", "SH", "X", "XH"];
 
 timelineRouter.get("/timeline", (req, res) => {
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const scope = viewScope(req);
+  res.json(cached(scope.key, () => buildTimeline(scope)));
+});
 
+function buildTimeline({ R, POOL, STATUSES }: ViewScope): unknown {
   const db = getDb();
-  const version = scoresVersion();
-  // keyed by the canonical SQL strings (pool+keys fold into POOL): junk
-  // values collapse into one entry instead of growing the cache
-  const cacheKey = `${R}|${POOL}|${STATUSES}`;
-  const cached = timelineCache.get(cacheKey);
-  if (cached && cached.version === version) {
-    timelineCache.delete(cacheKey); // LRU touch
-    timelineCache.set(cacheKey, cached);
-    return res.json(cached.payload);
-  }
 
   // s.ruleset = R matters as much as the pool: a convert map carries BOTH the
   // osu! score and the mode's score, and counting the wrong one turned another
@@ -308,10 +299,5 @@ timelineRouter.get("/timeline", (req, res) => {
       onemLoved: o2,
     };
   });
-  const payload = { tiers: TIERS, points };
-  timelineCache.set(cacheKey, { version, payload });
-  // each entry is ~1MB: cap like the snapshot cache
-  while (timelineCache.size > 4)
-    timelineCache.delete(timelineCache.keys().next().value!);
-  res.json(payload);
-});
+  return { tiers: TIERS, points };
+}

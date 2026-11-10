@@ -10,7 +10,7 @@ import {
   replaySnapshot,
   type SnapMap,
 } from "../../logic/snapshot.js";
-import { dashboardScope } from "./scope.js";
+import { viewScope } from "../scope.js";
 
 export const snapshotRouter = Router();
 
@@ -262,7 +262,7 @@ function buildSnapshotIndex(
 }
 
 snapshotRouter.get("/snapshot", (req, res) => {
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const { R, POOL, STATUSES } = viewScope(req);
 
   const day = String(req.query.day ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day))

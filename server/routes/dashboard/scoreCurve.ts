@@ -1,14 +1,14 @@
 import { Router } from "express";
 import { getDb } from "../../db/db.js";
-import { computeSkillCurve, ensureMissingFresh, scoresVersion } from "../../logic/scoreSql.js";
+import { computeSkillCurve, ensureMissingFresh } from "../../logic/scoreSql.js";
 import { CURVE_STEPS } from "../../logic/skillCurve.js";
-import { dashboardScope } from "./scope.js";
+import { readCache } from "../readCache.js";
+import { viewScope, type ViewScope } from "../scope.js";
 
 export const scoreCurveRouter = Router();
 
-// /skill-curve answers ~10 req/min (60 s refetch + every scope change): cached
-// like the other dashboard payloads.
-const curveCache = new Map<string, { version: string; payload: unknown }>();
+// asked for ~10 times a minute (60 s refetch + every scope change)
+const cached = readCache<unknown>({ max: 16 });
 
 /**
  * GET /api/skill-curve, the score curve per 0.1★ band: median of the bests,
@@ -16,16 +16,12 @@ const curveCache = new Map<string, { version: string; payload: unknown }>();
  */
 scoreCurveRouter.get("/skill-curve", (req, res) => {
   ensureMissingFresh();
+  const scope = viewScope(req);
+  res.json(cached(scope.key, () => buildScoreCurve(scope)));
+});
+
+function buildScoreCurve({ R, POOL, STATUSES }: ViewScope): unknown {
   const db = getDb();
-  const { R, POOL, STATUSES } = dashboardScope(req);
-  const version = scoresVersion();
-  const curveKey = `${R}|${POOL}|${STATUSES}`;
-  const curveHit = curveCache.get(curveKey);
-  if (curveHit && curveHit.version === version) {
-    curveCache.delete(curveKey); // LRU touch
-    curveCache.set(curveKey, curveHit);
-    return res.json(curveHit.payload);
-  }
   // converts have their own star rating
   const SR = R === 0 ? "b.star_rating" : "COALESCE(ca.star_rating, b.star_rating)";
   const caJoin =
@@ -55,7 +51,7 @@ scoreCurveRouter.get("/skill-curve", (req, res) => {
     missing_wither: number | null;
   }[];
   const byQ = new Map(aggs.map((a) => [a.q, a]));
-  const payload = {
+  return {
     buckets: computeSkillCurve(R, STATUSES, POOL)
       .buckets.filter((b) => (byQ.get(b.q)?.total ?? 0) > 0)
       .map((b) => {
@@ -73,8 +69,4 @@ scoreCurveRouter.get("/skill-curve", (req, res) => {
         };
       }),
   };
-  curveCache.set(curveKey, { version, payload });
-  while (curveCache.size > 16)
-    curveCache.delete(curveCache.keys().next().value!);
-  res.json(payload);
-});
+}

@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { getDb } from "../db/db.js";
-import { keysWhere, parseRulesetParam, poolWhere, statusIn } from "../logic/rulesets.js";
+import { parseRulesetParam } from "../logic/rulesets.js";
 import { PP_SQL, scoresVersion } from "../logic/scoreSql.js";
 import { ppLocalVersion } from "../osu/ppFill.js";
 import { fillSrMods } from "./metrics.js";
+import { readCache } from "./readCache.js";
+import { type ViewScope, viewScope } from "./scope.js";
 
 export const sessionsRouter = Router();
 
@@ -36,24 +38,18 @@ interface Session {
 }
 
 /** Pool + mania keys + scope condition alone (alias b), no ruleset guard. */
-function scopeCond(req: { query: Record<string, unknown> }, R: number): string {
-  let pool = poolWhere(R, String(req.query.pool ?? ""));
-  const keys = keysWhere(R, req.query.keys ? String(req.query.keys) : undefined);
-  if (keys) pool = `${pool} AND ${keys}`;
-  const statuses = statusIn(String(req.query.scope ?? ""));
-  return `(${pool} AND b.status IN ${statuses})`;
-}
-
-/** Full filter of the request (used by the detail route). */
-function sessionWhere(req: { query: Record<string, unknown> }, R: number): string {
-  return `s.ruleset = ${R} AND ${scopeCond(req, R)}`;
+function scopeCond({ POOL, STATUSES }: ViewScope): string {
+  return `(${POOL} AND b.status IN ${STATUSES})`;
 }
 
 // One full scores scan per (ruleset, pool, keys, scope): cached by scores
 // version like /records, thrown away as soon as a new score lands. The whole
 // list ships (a few thousand compact rows, gzipped): sorting, filtering and
 // paging happen client-side, instantly.
-const sessionsCache = new Map<string, { version: string; payload: unknown }>();
+const cached = readCache<unknown>({
+  max: 16,
+  version: () => `${scoresVersion()}|pp${ppLocalVersion()}`,
+});
 
 /**
  * GET /api/sessions, play sessions reconstructed from the score timestamps:
@@ -69,19 +65,15 @@ const sessionsCache = new Map<string, { version: string; payload: unknown }>();
  * tiny "sessions" under the loved scope, with wrong counts and durations.
  */
 sessionsRouter.get("/sessions", (req, res) => {
-  const R = parseRulesetParam(req.query.ruleset);
-  const COND = scopeCond(req, R);
+  const scope = viewScope(req);
   const gapMin = gapMinutes(req);
+  res.json(cached(`${scope.key}|${gapMin}`, () => buildSessions(scope, gapMin)));
+});
+
+function buildSessions(scope: ViewScope, gapMin: number): unknown {
+  const R = scope.R;
+  const COND = scopeCond(scope);
   const GAP_MS = gapMin * 60_000;
-  const version = `${scoresVersion()}|pp${ppLocalVersion()}`;
-  const cacheKey = `${R}|${COND}|${gapMin}`;
-  const hit = sessionsCache.get(cacheKey);
-  if (hit && hit.version === version) {
-    // LRU touch: re-insert so a live entry is not first in line for eviction
-    sessionsCache.delete(cacheKey);
-    sessionsCache.set(cacheKey, hit);
-    return res.json(hit.payload);
-  }
 
   const rows = getDb()
     .prepare(
@@ -179,11 +171,8 @@ sessionsRouter.get("/sessions", (req, res) => {
         start, end, sec, plays, bests, newClears, maxPpEst, classic, maxPp,
       })),
   };
-  sessionsCache.set(cacheKey, { version, payload });
-  while (sessionsCache.size > 16)
-    sessionsCache.delete(sessionsCache.keys().next().value!);
-  res.json(payload);
-});
+  return payload;
+}
 
 /**
  * GET /api/sessions/scores, the scores of one session (bounds from the
@@ -235,7 +224,7 @@ sessionsRouter.get("/sessions/scores", (req, res) => {
        JOIN beatmapsets st ON st.id = b.beatmapset_id
        LEFT JOIN beatmap_user u ON u.beatmap_id = s.beatmap_id AND u.ruleset = ${R}
        ${CA}
-       WHERE ${sessionWhere(req, R)} AND s.passed = 1
+       WHERE s.ruleset = ${R} AND ${scopeCond(viewScope(req))} AND s.passed = 1
          AND s.ended_at BETWEEN ? AND ?
        ORDER BY s.ended_at, s.id`
     )

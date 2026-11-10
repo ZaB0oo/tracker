@@ -7,28 +7,23 @@
 import { Router } from "express";
 import { config } from "../config.js";
 import { getDb } from "../db/db.js";
-import { keysWhere, parseRulesetParam, poolWhere, statusIn } from "../logic/rulesets.js";
-import { scoresVersion } from "../logic/scoreSql.js";
 import { runPacksImport } from "../sync/catalogTasks.js";
+import { readCache } from "./readCache.js";
+import { type ViewScope, viewScope } from "./scope.js";
 
 export const packsRouter = Router();
 
-const cache = new Map<string, { version: string; at: number; payload: unknown }>();
-const TTL_MS = 60_000;
-const CACHE_MAX = 32; // ?at= has one key per slider date: LRU-cap, don't grow forever
+// ?at= has one key per slider date: capped rather than growing forever
+const cached = readCache<unknown>({ max: 32, ttlMs: 60_000 });
 
 /** packs visible on this tab: native series + mode-agnostic (std-set) packs */
 function packWhere(R: number): string {
   return R === 0 ? "(p.ruleset = 0 OR p.ruleset IS NULL)" : `(p.ruleset = ${R} OR p.ruleset IS NULL)`;
 }
 
-/** Map-side conditions: same pool / mania keys / scope rules as the dashboard
- * around the panel (this used to hardcode the "all" pool and every status). */
-function mapScope(req: { query: Record<string, unknown> }, R: number): string {
-  const pool = poolWhere(R, String(req.query.pool ?? ""));
-  const keys = keysWhere(R, typeof req.query.keys === "string" ? req.query.keys : undefined);
-  const statuses = statusIn(String(req.query.scope ?? ""));
-  return `${pool}${keys ? ` AND ${keys}` : ""} AND b.status IN ${statuses}`;
+/** Map-side conditions: same pool / mania keys / scope rules as the dashboard around the panel. */
+function mapScope({ POOL, STATUSES }: ViewScope): string {
+  return `${POOL} AND b.status IN ${STATUSES}`;
 }
 
 /** Time-machine day (YYYY-MM-DD), or null for the live state. */
@@ -37,25 +32,20 @@ function parseAt(v: unknown): string | null {
 }
 
 packsRouter.get("/packs", (req, res) => {
-  const R = parseRulesetParam(req.query.ruleset);
   const at = parseAt(req.query.at);
-  const db = getDb();
   const synced = (
-    db.prepare("SELECT COUNT(*) c FROM packs WHERE synced_at IS NOT NULL").get() as { c: number }
+    getDb().prepare("SELECT COUNT(*) c FROM packs WHERE synced_at IS NOT NULL").get() as { c: number }
   ).c;
   if (synced === 0)
     return res.json({ synced: 0, pending: 0, categories: [] });
+  const scope = viewScope(req);
+  res.json(cached(`${scope.key}|${at ?? "now"}`, () => buildPacks(scope, at, synced)));
+});
 
-  const version = scoresVersion();
-  const MAPS = mapScope(req, R);
-  const key = `packs-${R}-${at ?? "now"}-${MAPS}`;
-  const hit = cache.get(key);
-  if (hit && hit.version === version && Date.now() - hit.at < TTL_MS) {
-    // LRU touch: re-insert so a live entry is not first in line for eviction
-    cache.delete(key);
-    cache.set(key, hit);
-    return res.json(hit.payload);
-  }
+function buildPacks(scope: ViewScope, at: string | null, synced: number): unknown {
+  const R = scope.R;
+  const db = getDb();
+  const MAPS = mapScope(scope);
 
   // per-pack aggregates over the maps of its sets, seen from this mode's
   // pool: total diffs, played, cleared, FC'd (only ranked/approved/loved).
@@ -104,18 +94,16 @@ packsRouter.get("/packs", (req, res) => {
     arr.push(r);
     byType.set(r.type, arr);
   }
-  const payload = {
+  return {
     synced,
     pending,
     categories: [...byType.entries()].map(([type, packs]) => ({ type, packs })),
   };
-  cache.set(key, { version, at: Date.now(), payload });
-  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
-  res.json(payload);
-});
+}
 
 packsRouter.get("/packs/:tag", (req, res) => {
-  const R = parseRulesetParam(req.query.ruleset);
+  const scope = viewScope(req);
+  const R = scope.R;
   const at = parseAt(req.query.at);
   const db = getDb();
   const pack = db
@@ -146,7 +134,7 @@ packsRouter.get("/packs/:tag", (req, res) => {
         ${playedCol},
         s.rank AS grade, s.fc_state, s.accuracy
        FROM pack_sets ps
-       JOIN beatmaps b ON b.beatmapset_id = ps.beatmapset_id AND ${mapScope(req, R)}
+       JOIN beatmaps b ON b.beatmapset_id = ps.beatmapset_id AND ${mapScope(scope)}
        JOIN beatmapsets st ON st.id = b.beatmapset_id
        LEFT JOIN convert_attrs ca ON ca.beatmap_id = b.id AND ca.ruleset = ${R} AND b.ruleset != ${R}
        LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}

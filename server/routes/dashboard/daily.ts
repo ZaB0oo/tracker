@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../../db/db.js";
-import { dashboardScope } from "./scope.js";
+import { viewScope } from "../scope.js";
 
 export const dailyRouter = Router();
 
@@ -9,7 +9,7 @@ export const dailyRouter = Router();
  * map) for the heatmap, plus all-time streak stats. Cheap: one GROUP BY.
  */
 dailyRouter.get("/daily", (req, res) => {
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const { R, POOL, STATUSES } = viewScope(req);
 
   const db = getDb();
   const rows = db

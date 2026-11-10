@@ -4,7 +4,7 @@ import { PP_SQL, srMods, srModsKey } from "../../logic/score.js";
 import { scoresVersion } from "../../logic/scoreSql.js";
 import { ppLocalVersion } from "../../osu/ppFill.js";
 import { queueModdedSr } from "../metrics.js";
-import { dashboardScope } from "./scope.js";
+import { viewScope } from "../scope.js";
 
 export const recordsRouter = Router();
 
@@ -17,7 +17,7 @@ const recordsCache = new Map<
 >();
 
 recordsRouter.get("/records", (req, res) => {
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const { R, POOL, STATUSES } = viewScope(req);
   // time machine: &day=YYYY-MM-DD computes everything from the scores up to
   // that day, records over the plays so far, aggregates over the best per
   // map AS OF that day (window replay, like the scatter)

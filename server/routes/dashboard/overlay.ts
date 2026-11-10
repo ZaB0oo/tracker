@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../../db/db.js";
 import { N_OBJ, witherSql } from "../../logic/scoreSql.js";
-import { dashboardScope } from "./scope.js";
+import { viewScope } from "../scope.js";
 
 export const overlayRouter = Router();
 
@@ -9,7 +9,7 @@ export const overlayRouter = Router();
 // session deltas are computed client-side vs the first response.
 overlayRouter.get("/overlay", (req, res) => {
   // &scope=ranked|loved in the overlay URL: same three-way rule as the dashboard
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const { R, POOL, STATUSES } = viewScope(req);
 
   const GRADE_KEYS = ["XH", "X", "SH", "S", "A", "B", "C", "D"] as const;
   const gradeCols = GRADE_KEYS.map(

@@ -2,29 +2,30 @@ import { Router } from "express";
 import { getDb } from "../../db/db.js";
 import { scoresVersion } from "../../logic/scoreSql.js";
 import { ppLocalVersion } from "../../osu/ppFill.js";
-import { dashboardScope } from "./scope.js";
+import { readCache } from "../readCache.js";
+import { viewScope, type ViewScope } from "../scope.js";
 
 export const scatterRouter = Router();
 
 // Accuracy vs difficulty: ONE point per map (the best score), compact tuples
 // [beatmap_id, stars, accuracy, fc_state, grade 0-7 (D..XH)] so ~100k points
-// stay a light payload. Cached by scores version like /records.
-const scatterCache = new Map<string, { version: string; payload: unknown }>();
+// stay a light payload.
+const cached = readCache<unknown>({
+  max: 8,
+  // the pp fill moves nothing here, but the version is shared with /records
+  version: () => `${scoresVersion()}|pp${ppLocalVersion()}`,
+});
 
 scatterRouter.get("/scatter", (req, res) => {
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const scope = viewScope(req);
   // time machine: &day=YYYY-MM-DD replays the best per map from the scores
   // up to that day (window function) instead of reading beatmap_user
   const dayRaw = String(req.query.day ?? "");
   const day = /^\d{4}-\d{2}-\d{2}$/.test(dayRaw) ? dayRaw : null;
-  const version = `${scoresVersion()}|pp${ppLocalVersion()}`;
-  const cacheKey = `${R}|${POOL}|${STATUSES}|${day ?? "live"}`;
-  const hit = scatterCache.get(cacheKey);
-  if (hit && hit.version === version) {
-    scatterCache.delete(cacheKey); // LRU touch
-    scatterCache.set(cacheKey, hit);
-    return res.json(hit.payload);
-  }
+  res.json(cached(`${scope.key}|${day ?? "live"}`, () => buildScatter(scope, day)));
+});
+
+function buildScatter({ R, POOL, STATUSES }: ViewScope, day: string | null): unknown {
 
   const SR = R === 0 ? "b.star_rating" : "COALESCE(ca.star_rating, b.star_rating)";
   const CA =
@@ -64,12 +65,8 @@ scatterRouter.get("/scatter", (req, res) => {
            ) WHERE rn = 1`
         )
   ).all() as { id: number; sr: number; acc: number; fc: number; g: number }[];
-  const payload = { points: rows.map((r) => [r.id, r.sr, r.acc, r.fc, r.g]) };
-  scatterCache.set(cacheKey, { version, payload });
-  while (scatterCache.size > 8)
-    scatterCache.delete(scatterCache.keys().next().value!);
-  res.json(payload);
-});
+  return { points: rows.map((r) => [r.id, r.sr, r.acc, r.fc, r.g]) };
+}
 
 // Names for a handful of maps at once (scatter hover tooltip: the payload
 // above ships ids only, 100k titles would triple it for nothing).

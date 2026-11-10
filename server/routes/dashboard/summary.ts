@@ -1,56 +1,44 @@
+import type { DatabaseSync } from "node:sqlite";
 import { Router } from "express";
 import { getDb } from "../../db/db.js";
 import { maniaKeysSql } from "../../logic/rulesets.js";
-import { ensureMissingFresh, N_OBJ, scoresVersion, witherSql } from "../../logic/scoreSql.js";
-import { dashboardScope } from "./scope.js";
+import { ensureMissingFresh, N_OBJ, witherSql } from "../../logic/scoreSql.js";
+import { readCache } from "../readCache.js";
+import { viewScope, type ViewScope } from "../scope.js";
 
 export const summaryRouter = Router();
 
-// The dashboard summary runs 13 aggregates over the whole pool (~10 s on a full
-// osu! catalog) and is asked for on every visit. Kept per mode/pool/keys, thrown
-// away as soon as a score lands (a fresh play shows up at once) and after a
-// minute, so the map count still climbs while an import runs.
-const statsCache = new Map<
-  string,
-  { version: string; at: number; payload: unknown }
->();
+// The summary runs 13 aggregates over the whole pool (~10 s on a full osu!
+// catalog) and is asked for on every visit. Dropped as soon as a score lands
+// (a fresh play shows up at once) and after a minute, so the map count still
+// climbs while an import runs.
+const cached = readCache<unknown>({ max: 16, ttlMs: 60_000 });
 
-const STATS_TTL_MS = 60_000;
-
+/** GET /api/stats, everything the Overview and Breakdowns tabs show for one scope. */
 summaryRouter.get("/stats", (req, res) => {
-  const { R, POOL, STATUSES } = dashboardScope(req);
+  const scope = viewScope(req);
+  res.json(cached(scope.key, () => buildSummary(scope)));
+});
 
-  const version = scoresVersion();
-  // POOL/STATUSES are the canonical SQL strings (pool+keys fold into POOL):
-  // junk query values collapse into one entry instead of growing the cache
-  const cacheKey = `${R}|${POOL}|${STATUSES}`;
-  const hit = statsCache.get(cacheKey);
-  if (hit && hit.version === version && Date.now() - hit.at < STATS_TTL_MS) {
-    // LRU touch: re-insert so a live entry is not first in line for eviction
-    statsCache.delete(cacheKey);
-    statsCache.set(cacheKey, hit);
-    return res.json(hit.payload);
-  }
-
+function buildSummary(scope: ViewScope): unknown {
   ensureMissingFresh();
   const db = getDb();
-  const one = <T>(sql: string) => db.prepare(sql).get() as T;
+  const completion = completionQueries(db, scope);
+  return {
+    totals: totals(db, scope),
+    scoreSums: { ...scoreSums(db, scope), ...missingSums(db, scope) },
+    grades: bestsBy(db, scope, "s.rank AS grade", "s.rank"),
+    fc: bestsBy(db, scope, "s.fc_state", "s.fc_state"),
+    globalTops: globalTops(db, scope),
+    oneMillions: oneMillions(db, scope),
+    ...completion,
+  };
+}
 
-  const totals = one<{
-    total: number;
-    played: number;
-    fetched: number;
-    ranked_total: number;
-    ranked_played: number;
-    loved_total: number;
-    loved_played: number;
-    country_firsts: number;
-    country_ranked: number;
-    country_loved: number;
-    fc: number;
-    fc_ranked: number;
-    fc_loved: number;
-  }>(`
+function totals(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
+  return db
+    .prepare(
+      `
     SELECT COUNT(*) total,
       SUM(CASE WHEN u.played = 1 THEN 1 ELSE 0 END) played,
       SUM(CASE WHEN u.fetched_at IS NOT NULL THEN 1 ELSE 0 END) fetched,
@@ -65,13 +53,16 @@ summaryRouter.get("/stats", (req, res) => {
       SUM(CASE WHEN b.status IN (1, 2) THEN COALESCE(u.best_fc, 0) ELSE 0 END) fc_ranked,
       SUM(CASE WHEN b.status = 4 THEN COALESCE(u.best_fc, 0) ELSE 0 END) fc_loved
     FROM beatmaps b LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
-    WHERE ${POOL} AND b.status IN ${STATUSES}`);
+    WHERE ${POOL} AND b.status IN ${STATUSES}`
+    )
+    .get();
+}
 
-  const scoreSums = one<{
-    lazer: number;
-    classic: number;
-    wither: number;
-  }>(`
+/** Sum of the bests, in the three units the hero shows. */
+function scoreSums(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
+  return db
+    .prepare(
+      `
     SELECT
       COALESCE(SUM(s.total_score), 0) lazer,
       COALESCE(SUM(COALESCE(s.classic_total_score, s.total_score)), 0) classic,
@@ -87,41 +78,52 @@ summaryRouter.get("/stats", (req, res) => {
     FROM beatmap_user u
     JOIN beatmaps b ON b.id = u.beatmap_id AND u.ruleset = ${R}
     LEFT JOIN scores s ON s.id = u.best_lazer_score_id
-    WHERE u.played = 1 AND ${POOL} AND b.status IN ${STATUSES}`);
+    WHERE u.played = 1 AND ${POOL} AND b.status IN ${STATUSES}`
+    )
+    .get() as { lazer: number; classic: number; wither: number };
+}
 
-  // Total realistic missing over the WHOLE catalog: unplayed maps count for
-  // their full prediction.
-  const missingSums = one<{
-    missing: number;
-    missingClassic: number;
-    missingWither: number;
-  }>(`
+/** Realistic missing over the WHOLE pool: unplayed maps count for their full prediction. */
+function missingSums(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
+  return db
+    .prepare(
+      `
     SELECT
       COALESCE(SUM(u.missing_lazer), 0) missing,
       COALESCE(SUM(u.missing_classic), 0) missingClassic,
       COALESCE(SUM(u.missing_wither), 0) missingWither
     FROM beatmaps b
     LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
-    WHERE ${POOL} AND b.status IN ${STATUSES}`);
+    WHERE ${POOL} AND b.status IN ${STATUSES}`
+    )
+    .get() as { missing: number; missingClassic: number; missingWither: number };
+}
 
-  const oneMillions =
-    R === 3
-      ? one<{ c: number }>(`
+/** mania 1M club: maps with a 1,000,000 ever set, whatever the best is today. */
+function oneMillions(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope): number {
+  if (R !== 3) return 0;
+  const row = db
+    .prepare(
+      `
           SELECT COUNT(DISTINCT s.beatmap_id) c
           FROM scores s
           JOIN beatmaps b ON b.id = s.beatmap_id
           WHERE s.ruleset = 3 AND s.passed = 1
             AND COALESCE(s.nomod_score, s.total_score) = 1000000
-            AND ${POOL} AND b.status IN ${STATUSES}`).c
-      : 0;
+            AND ${POOL} AND b.status IN ${STATUSES}`
+    )
+    .get() as { c: number };
+  return row.c;
+}
 
-  // Global tops counters (cumulative: top8 includes top1, etc.). All zeros
-  // until the global sweep has run at least once.
-  const globalTops = one<{
-    top1: number; top8: number; top15: number;
-    top25: number; top50: number; top100: number;
-    checked: number;
-  }>(`
+/**
+ * Global tops counters (cumulative: top8 includes top1, etc.). All zeros until
+ * the global sweep has run at least once.
+ */
+function globalTops(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
+  return db
+    .prepare(
+      `
     SELECT
       COALESCE(SUM(u.global_rank = 1), 0) top1,
       COALESCE(SUM(u.global_rank <= 8), 0) top8,
@@ -132,32 +134,31 @@ summaryRouter.get("/stats", (req, res) => {
       COUNT(*) checked
     FROM beatmap_user u
     JOIN beatmaps b ON b.id = u.beatmap_id AND u.ruleset = ${R}
-    WHERE ${POOL} AND b.status IN ${STATUSES} AND u.global_rank IS NOT NULL`);
+    WHERE ${POOL} AND b.status IN ${STATUSES} AND u.global_rank IS NOT NULL`
+    )
+    .get();
+}
 
-  // osu! leaderboard semantics: the map's grade/FC state = that of the score
-  // that counts on the LB, i.e. the BEST by score (not the best grade).
-  const grades = db
+/**
+ * Bests counted by grade or by FC state. osu! leaderboard semantics: the
+ * map's grade and FC state are those of the score that counts on the
+ * leaderboard, i.e. the BEST by score (not the best grade).
+ */
+function bestsBy(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope, select: string, groupBy: string) {
+  return db
     .prepare(
-      `SELECT s.rank AS grade, COUNT(*) c
+      `SELECT ${select}, COUNT(*) c
        FROM beatmap_user u
        JOIN beatmaps b ON b.id = u.beatmap_id AND u.ruleset = ${R}
        JOIN scores s ON s.id = u.best_lazer_score_id
        WHERE ${POOL} AND b.status IN ${STATUSES}
-       GROUP BY s.rank`
+       GROUP BY ${groupBy}`
     )
     .all();
+}
 
-  const fc = db
-    .prepare(
-      `SELECT s.fc_state, COUNT(*) c
-       FROM beatmap_user u
-       JOIN beatmaps b ON b.id = u.beatmap_id AND u.ruleset = ${R}
-       JOIN scores s ON s.id = u.best_lazer_score_id
-       WHERE ${POOL} AND b.status IN ${STATUSES}
-       GROUP BY s.fc_state`
-    )
-    .all();
-
+/** The completion bars of the Breakdowns tab: one row per bucket, with every gauge. */
+function completionQueries(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
   // Extra completion gauges (PFC / SS / S+), taken from the BEST score only,
   // osu! leaderboard semantics, same as the Grades card: an old SS beaten by a
   // higher non-SS play does not count. top100 comes from the live global rank.
@@ -291,23 +292,19 @@ summaryRouter.get("/stats", (req, res) => {
     )
     .all();
 
-  const byAr = dist("b.ar", 10);
-  const byOd = dist("b.od", 10);
-  const byHp = dist("b.hp", 10);
-  // mania: the "CS" dimension IS the key count, not the raw circle size. Capped
-  // at 18 because dual-stage maps go up to 9K+9K: stopping at 10 hid every one
-  // of them behind a single "10+" bucket.
-  const byCs = dist(R === 3 ? maniaKeysSql() : "b.cs", R === 3 ? 18 : 10);
-  const byLen = dist("b.total_length / 60", 10); // one-minute buckets
-  const byCombo = dist(`${COMBO_EXPR} / 250`, 10); // buckets of 250, 2500+
-
-  const payload = {
-    totals, scoreSums: { ...scoreSums, ...missingSums }, grades, fc, globalTops,
-    oneMillions,
-    bySr, byYear, byAr, byOd, byHp, byCs, byLen, byCombo, byStatus, byRate,
+  return {
+    bySr,
+    byYear,
+    byAr: dist("b.ar", 10),
+    byOd: dist("b.od", 10),
+    byHp: dist("b.hp", 10),
+    // mania: the "CS" dimension IS the key count, not the raw circle size. Capped
+    // at 18 because dual-stage maps go up to 9K+9K: stopping at 10 hid every one
+    // of them behind a single "10+" bucket.
+    byCs: dist(R === 3 ? maniaKeysSql() : "b.cs", R === 3 ? 18 : 10),
+    byLen: dist("b.total_length / 60", 10), // one-minute buckets
+    byCombo: dist(`${COMBO_EXPR} / 250`, 10), // buckets of 250, 2500+
+    byStatus,
+    byRate,
   };
-  statsCache.set(cacheKey, { version, at: Date.now(), payload });
-  while (statsCache.size > 16)
-    statsCache.delete(statsCache.keys().next().value!);
-  res.json(payload);
-});
+}
