@@ -1,7 +1,7 @@
 /** What every embed needs: the map row, its links, the author line. */
 import { config } from "../config.js";
 import { getDb } from "../db/db.js";
-import { getStoredProfile } from "../osu/api.js";
+import { getStoredProfile } from "../osu/profile.js";
 import type { Embed } from "./delivery.js";
 
 export const PINK = 0xff66aa;

@@ -2,7 +2,8 @@
 import { getDb, getState } from "../db/db.js";
 import { getActiveRulesets, getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { shortModeName } from "../logic/rulesets.js";
-import { getStoredCountryCode, limiter } from "../osu/api.js";
+import { limiter } from "../osu/http.js";
+import { getStoredCountryCode } from "../osu/profile.js";
 import { bestFeed, type BestFeedEntry } from "./bestFeed.js";
 import { currentEnumMode } from "./catalog.js";
 import {

@@ -15,13 +15,11 @@ import {
   getBeatmapsByIds,
   getCountryTopScores,
   getRecentScores,
-  getStoredProfile,
   getUserBeatmapPosition,
-  isUserConnected,
-  profileKey,
-  refreshStoredProfile,
 } from "../osu/api.js";
+import { isUserConnected } from "../osu/auth.js";
 import { localStarRating } from "../osu/difficulty.js";
+import { getStoredProfile, profileKey, refreshStoredProfile } from "../osu/profile.js";
 import type { SoloScore } from "../osu/types.js";
 import { pushBestFeed } from "./bestFeed.js";
 import { importSetById } from "./catalogTasks.js";

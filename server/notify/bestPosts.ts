@@ -5,8 +5,8 @@
  */
 import { getDb } from "../db/db.js";
 import { type ModRef, srMods, srModsKey } from "../logic/score.js";
-import { getStoredCountryCode } from "../osu/api.js";
 import { localPp, localStarRating, perfHits } from "../osu/difficulty.js";
+import { getStoredCountryCode } from "../osu/profile.js";
 import {
   type Embed,
   enqueue,

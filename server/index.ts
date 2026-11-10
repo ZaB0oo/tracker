@@ -5,8 +5,12 @@
 import { createApp } from "./app.js";
 import { applyOAuthOverrides, config } from "./config.js";
 import { closeDb, getDb, getState } from "./db/db.js";
-import { cleanupPreLeaderboardScores, repairBestPointers, repairZeroComboFc } from "./logic/repo.js";
-import { getCurrentRpm } from "./osu/api.js";
+import {
+  cleanupPreLeaderboardScores,
+  repairBestPointers,
+  repairZeroComboFc,
+} from "./logic/repo.js";
+import { getCurrentRpm } from "./osu/http.js";
 import { startPpBackfill } from "./osu/ppFill.js";
 import { startSrBackfill } from "./osu/srFill.js";
 import { startPolling } from "./sync/poll.js";

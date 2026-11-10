@@ -1,6 +1,6 @@
 /** "Country #1 lost" and "global top lost" posts, sent where the event is recorded. */
 import { shortModeName } from "../logic/rulesets.js";
-import { getStoredCountryCode } from "../osu/api.js";
+import { getStoredCountryCode } from "../osu/profile.js";
 import { enqueue, logError } from "./delivery.js";
 import { coverUrl, mapRow, mapUrl } from "./embeds.js";
 import { getDiscordTemplate, hasKindTarget, migrateGlobalToggles } from "./webhooks.js";

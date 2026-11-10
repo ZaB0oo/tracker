@@ -10,7 +10,8 @@ import { getDb, getState, setState, transaction } from "../db/db.js";
 import { catalogRulesets, getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { poolGrowth, poolWhere, shortModeName } from "../logic/rulesets.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
-import { getBeatmapsByIds, getBeatmapsetById, limiter, searchBeatmapsets } from "../osu/api.js";
+import { getBeatmapsByIds, getBeatmapsetById, searchBeatmapsets } from "../osu/api.js";
+import { limiter } from "../osu/http.js";
 import { RetryableError } from "../osu/rateLimiter.js";
 import type { ApiBeatmap, ApiBeatmapset } from "../osu/types.js";
 

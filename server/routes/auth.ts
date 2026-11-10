@@ -1,16 +1,14 @@
 import { Router } from "express";
 import { getState, setState } from "../db/db.js";
 import { parseRulesetParam } from "../logic/rulesets.js";
+import { exchangeAuthCode, getAuthorizeUrl, isUserConnected } from "../osu/auth.js";
 import {
-  exchangeAuthCode,
   fetchUserProfile,
-  getAuthorizeUrl,
   getStoredProfile,
-  isUserConnected,
   logoutUser,
   refreshStoredProfile,
   type StoredProfile,
-} from "../osu/api.js";
+} from "../osu/profile.js";
 import { runCountrySweep } from "../sync/checks/country.js";
 
 // User OAuth (country leaderboards, requires supporter)

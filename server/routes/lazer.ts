@@ -7,7 +7,7 @@ import { config } from "../config.js";
 import { getState } from "../db/db.js";
 import { isLoopback } from "../guards.js";
 import { parseCollectionList } from "../logic/collectionList.js";
-import { buildCollectionDb } from "./table.js";
+import { buildCollectionDb } from "./maps/collection.js";
 
 /**
  * Direct import of collections into osu!lazer, delegated to the standalone

@@ -13,7 +13,7 @@
 import { config } from "../config.js";
 import { getDb, getState } from "../db/db.js";
 import { getStartedRulesets } from "../db/trackedRulesets.js";
-import { isUserConnected } from "../osu/api.js";
+import { isUserConnected } from "../osu/auth.js";
 import {
   fillConvertAttrs,
   healNeverFetchedMaps,

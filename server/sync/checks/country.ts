@@ -9,7 +9,9 @@ import { rulesetDef } from "../../logic/rulesets.js";
 import { bumpScoresVersion } from "../../logic/scoreSql.js";
 import { updateBestHonors } from "../../notify/bestPosts.js";
 import { notifyCountryFirstLost } from "../../notify/lossPosts.js";
-import { getCountryTop, getStoredCountryCode, isUserConnected } from "../../osu/api.js";
+import { getCountryTop } from "../../osu/api.js";
+import { isUserConnected } from "../../osu/auth.js";
+import { getStoredCountryCode } from "../../osu/profile.js";
 import type { SoloScore } from "../../osu/types.js";
 import { logActivity, logError, mapLabel, running, status } from "../status.js";
 import {

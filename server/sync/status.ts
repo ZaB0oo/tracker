@@ -4,7 +4,7 @@
  * task writes here; nothing here knows about the tasks.
  */
 import { getDb, getState } from "../db/db.js";
-import { getCurrentRpm, limiter } from "../osu/api.js";
+import { getCurrentRpm, limiter } from "../osu/http.js";
 
 type Phase =
   | "idle"

@@ -9,12 +9,8 @@ import { findStaleMultipliers } from "../logic/modMultiplier.js";
 import { markFetchedEmpty, recomputeFcForMap, refreshBest, saveScores } from "../logic/repo.js";
 import { rulesetDef, shortModeName } from "../logic/rulesets.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
-import {
-  getConvertAttrs,
-  getScoreById,
-  getUserBeatmapScores,
-  isUserConnected,
-} from "../osu/api.js";
+import { getConvertAttrs, getScoreById, getUserBeatmapScores } from "../osu/api.js";
+import { isUserConnected } from "../osu/auth.js";
 import type { SoloScore } from "../osu/types.js";
 import { runCountrySweep } from "./checks/country.js";
 import { runGlobalSweep } from "./checks/global.js";
