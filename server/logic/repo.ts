@@ -209,19 +209,19 @@ export function refreshBest(
 
 /**
  * Startup cleanup: deletes stored scores that osu! itself does not honor,
- * scores on maps outside ranked/approved/loved, and scores set BEFORE the
- * map's leaderboard existed (played while graveyard, ranked/loved later:
- * osu! wipes those, the map must be replayed). Bests/played are then
- * recomputed for the affected maps. Idempotent and cheap when clean.
+ * scores on maps absent from the catalog, and scores set BEFORE the map's
+ * leaderboard existed (played while graveyard, ranked/loved later: osu!
+ * wipes those, the map must be replayed). Bests/played are then recomputed
+ * for the affected maps. Idempotent and cheap when clean.
+ * Scores on a map that was UNRANKED stay: its row keeps the real status, so
+ * the pools already leave it out, and its scores are history.
  */
 export function cleanupPreLeaderboardScores(): { deleted: number; maps: number } {
   const db = getDb();
-  // out of scope: map absent/out of the catalog (migrate() drops graveyard
-  // rows but leaves their scores orphaned), or played before the leaderboard
-  // existed
+  // out of scope: map absent from the catalog, or played before the
+  // leaderboard existed
   const COND = `
-    NOT EXISTS (
-      SELECT 1 FROM beatmaps b WHERE b.id = s.beatmap_id AND b.status IN (1, 2, 4))
+    NOT EXISTS (SELECT 1 FROM beatmaps b WHERE b.id = s.beatmap_id)
     OR EXISTS (
       SELECT 1 FROM beatmaps b JOIN beatmapsets st ON st.id = b.beatmapset_id
       WHERE b.id = s.beatmap_id AND st.ranked_date IS NOT NULL

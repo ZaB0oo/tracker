@@ -32,7 +32,7 @@ const MIGRATIONS: ((d: DatabaseSync) => void)[] = [
   flagStdAsStarted,
   addRulesetToEvents,
   seedDefaultMetrics,
-  dropMapsOutsideThePool,
+  dropOrphanPlayedMarkers,
 ];
 
 export function migrate(d: DatabaseSync): void {
@@ -393,17 +393,14 @@ function addRulesetToEvents(d: DatabaseSync): void {
 }
 
 /**
- * Graveyard/WIP diffs attached to ranked sets may have been imported by older
- * versions: only ranked (1), approved (2) and loved (4) are kept.
+ * Played markers whose beatmaps row is gone (recreated after the map was
+ * removed) read as eternal never-fetched holes to the healing.
+ * (A purge of every diff outside ranked/approved/loved ran here too, for
+ * graveyard/WIP diffs older versions imported. Since the catalog records maps
+ * that LEAVE the pool with their real status, such a row is an unranked map
+ * whose scores are history: it stays, and every pool query filters on
+ * b.status.)
  */
-function dropMapsOutsideThePool(d: DatabaseSync): void {
-  d.exec(
-    `DELETE FROM beatmap_user WHERE beatmap_id IN
-       (SELECT id FROM beatmaps WHERE status NOT IN (1, 2, 4))`
-  );
-  d.exec("DELETE FROM beatmaps WHERE status NOT IN (1, 2, 4)");
-  // rows whose beatmaps row is ALREADY gone slip through the subquery above
-  // (a played marker recreated after the exclusion): same fate as the maps.
-  // Without this they read as eternal never-fetched holes to the healing.
+function dropOrphanPlayedMarkers(d: DatabaseSync): void {
   d.exec("DELETE FROM beatmap_user WHERE beatmap_id NOT IN (SELECT id FROM beatmaps)");
 }

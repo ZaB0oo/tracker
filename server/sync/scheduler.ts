@@ -15,13 +15,14 @@ import { getDb, getState } from "../db/db.js";
 import { getStartedRulesets } from "../db/trackedRulesets.js";
 import { isUserConnected } from "../osu/auth.js";
 import {
+  backfillMapAllModes,
   fillConvertAttrs,
   healNeverFetchedMaps,
   refreshStaleMultipliers,
   resumeBackfill,
   startBackfill,
 } from "./backfill.js";
-import { importCatalogFromApi, repairOversizedSets } from "./catalog.js";
+import { importCatalogFromApi, recheckStatuses, repairOversizedSets } from "./catalog.js";
 import {
   enrichCatalog,
   ensureCatalogComplete,
@@ -88,12 +89,31 @@ async function maintenancePass(): Promise<void> {
  * DMCA/delisted sets are invisible to the search enumeration: once it is
  * done, import any set of the shipped known-sets list that is missing. A new
  * app version can ship a bigger list: users get the new sets without any action.
+ * Then the weekly status round, which needs the same complete catalog.
  */
 async function catchUpKnownSets(): Promise<void> {
   const stdDiffs = (
     getDb().prepare("SELECT COUNT(*) c FROM beatmaps WHERE ruleset = 0").get() as { c: number }
   ).c;
-  if (stdDiffs >= MIN_EXPECTED_STD_DIFFS) await importMissingKnownSets();
+  if (stdDiffs < MIN_EXPECTED_STD_DIFFS) return;
+  await importMissingKnownSets();
+  startStatusRecheck();
+}
+
+/**
+ * Unranks never show in the search walks: every stored map's status is
+ * re-read on a weekly round (recheckStatuses), in the background.
+ */
+function startStatusRecheck(): void {
+  if (running.statusRecheck) return;
+  running.statusRecheck = true;
+  void recheckStatuses()
+    .then(async ({ sets, newIds }) => {
+      if (sets > 0) logActivity("catalog", `status re-check: ${sets} set(s) changed status, re-imported`);
+      for (const id of newIds) await backfillMapAllModes(id, "low", `status re-check: backfill map ${id}`);
+    })
+    .catch((e) => logError(e, "status re-check"))
+    .finally(() => (running.statusRecheck = false));
 }
 
 /**

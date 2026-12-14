@@ -77,6 +77,48 @@ function upsertMapStmt() {
   `);
 }
 
+/**
+ * Stored diffs of `set` that left ranked/approved/loved (unranked, back to
+ * pending, dropped from loved) take their real status. Skipping them like new
+ * non-ranked diffs kept them counted forever: every pool query filters on
+ * b.status. Rows are never deleted (their scores are history) and a diff we
+ * never stored is still not inserted. When the whole set left (no diff kept),
+ * local diffs its payload no longer lists follow the set's status.
+ */
+function recordLeftPool(set: ApiBeatmapset): void {
+  const gone = (set.beatmaps ?? []).filter((bm) => !KEEP_STATUSES.has(bm.ranked));
+  // set.ranked too: an empty payload of a set still ranked must not demote it
+  const wholeSet = keptDiffCount(set) === 0 && !KEEP_STATUSES.has(set.ranked);
+  if (gone.length === 0 && !wholeSet) return; // the usual case
+  const db = getDb();
+  const stored = db.prepare("SELECT status FROM beatmaps WHERE id = ?");
+  const write = db.prepare("UPDATE beatmaps SET status = ? WHERE id = ?");
+  let written = 0;
+  let left = 0;
+  for (const bm of gone) {
+    const row = stored.get(bm.id) as { status: number } | undefined;
+    if (!row || row.status === bm.ranked) continue;
+    write.run(bm.ranked, bm.id);
+    written++;
+    if (KEEP_STATUSES.has(row.status)) left++;
+  }
+  if (wholeSet) {
+    const n = Number(
+      db
+        .prepare("UPDATE beatmaps SET status = ? WHERE beatmapset_id = ? AND status IN (1, 2, 4)")
+        .run(set.ranked, set.id).changes
+    );
+    written += n;
+    left += n;
+  }
+  if (left > 0)
+    console.log(
+      `[sync] unranked: set ${set.id} ${set.artist} - ${set.title}, ${left} diff(s) left ranked/loved`
+    );
+  // the pools just shrank: cached payloads must not serve the old catalog
+  if (written > 0) bumpScoresVersion();
+}
+
 // ---------- Delta: new ranked/loved maps ----------
 
 /**
@@ -117,6 +159,7 @@ export async function updateCatalogDelta(
         transaction(() => {
           for (const set of res.beatmapsets) {
             setStmt.run(apiSetToRow(set));
+            recordLeftPool(set);
             for (const bm of set.beatmaps ?? []) {
               if (bm.mode_int !== mode || !KEEP_STATUSES.has(bm.ranked)) continue;
               const isNewDiff = !knownDiff.get(bm.id);
@@ -204,6 +247,7 @@ function upsertFullSet(set: ApiBeatmapset): number[] {
   const newIds: number[] = [];
   transaction(() => {
     setStmt.run(apiSetToRow(set));
+    recordLeftPool(set);
     for (const bm of set.beatmaps ?? []) {
       if (modeIntOf(bm) < 0 || !KEEP_STATUSES.has(bm.ranked)) continue;
       const isNew = !knownDiff.get(bm.id);
@@ -417,6 +461,8 @@ export async function verifyYear(
   const newBeatmapIds: number[] = [];
   for (const s of suspects) {
     try {
+      // an unranked suspect comes back with 0 diffs kept: the import records
+      // its local diffs' new status (recordLeftPool); a 404 changes nothing
       const { source, newIds } = await importOneSet(s.id);
       newBeatmapIds.push(...newIds);
       delisted.push({
@@ -440,6 +486,66 @@ export async function verifyYear(
     }
   }
   return { searchSets: seen.size, localSets: locals.length, delisted, newBeatmapIds };
+}
+
+// ---------- Automatic unrank detection ----------
+
+const STATUS_ROUND_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * An unranked set simply stops appearing in the search, so no walk ever sees
+ * it leave. Every stored ranked/approved/loved diff has its status re-read
+ * through /beatmaps (50 ids per request), the whole catalog once a week,
+ * newest diffs first (unranks hit recent maps). Each call catches up with
+ * that schedule, one day of it at most: ~3k low-priority requests per round
+ * on a full std catalog. A diff back outside 1/2/4 gets its set re-imported,
+ * which records the new status of every stored diff of it (recordLeftPool).
+ */
+export async function recheckStatuses(): Promise<{ sets: number; newIds: number[] }> {
+  const db = getDb();
+  const kept = `status IN (1, 2, 4) AND ruleset IN (${sqlIn(catalogRulesets())})`;
+  let roundAt = Date.parse(getState("status_recheck_round_at") ?? "");
+  if (!roundAt) {
+    // first run: the catalog was just read, the first round starts now
+    roundAt = Date.now();
+    setState("status_recheck_round_at", new Date(roundAt).toISOString());
+    setState("status_recheck_cursor", "");
+  }
+  const total = (db.prepare(`SELECT COUNT(*) c FROM beatmaps WHERE ${kept}`).get() as { c: number }).c;
+  // floored: the milliseconds since a round started are not "something due"
+  const due = Math.floor(Math.min(1, (Date.now() - roundAt) / STATUS_ROUND_MS) * total);
+  const maxBatches = Math.ceil(total / 50 / 7);
+  // cursor = last id read this round, the walk goes down the ids
+  let cursor = Number(getState("status_recheck_cursor") || Number.MAX_SAFE_INTEGER);
+  const next = db.prepare(`SELECT id FROM beatmaps WHERE ${kept} AND id < ? ORDER BY id DESC LIMIT 50`);
+  let done = (
+    db.prepare(`SELECT COUNT(*) c FROM beatmaps WHERE ${kept} AND id >= ?`).get(cursor) as { c: number }
+  ).c;
+  const left = new Set<number>();
+  for (let n = 0; n < maxBatches && done < due; n++) {
+    const ids = (next.all(cursor) as { id: number }[]).map((r) => r.id);
+    if (ids.length === 0) break;
+    // ids the API does not return (deleted maps) say nothing about a status,
+    // nor does a payload without one (no set re-import storm on a bad answer)
+    for (const b of await getBeatmapsByIds(ids, "low"))
+      if (typeof b.ranked === "number" && !KEEP_STATUSES.has(b.ranked)) left.add(b.beatmapset_id);
+    cursor = ids[ids.length - 1];
+    done += ids.length;
+    setState("status_recheck_cursor", String(cursor));
+  }
+  if (!next.get(cursor)) {
+    // whole catalog read: the next round starts now
+    setState("status_recheck_round_at", new Date().toISOString());
+    setState("status_recheck_cursor", "");
+  }
+  let sets = 0;
+  const newIds: number[] = [];
+  for (const setId of left) {
+    const r = await importOneSet(setId);
+    if (r.source) sets++;
+    newIds.push(...r.newIds);
+  }
+  return { sets, newIds };
 }
 
 // ---------- Source 2: API /beatmapsets/search ----------
@@ -490,6 +596,7 @@ export async function importCatalogFromApi(
       transaction(() => {
         for (const set of page.beatmapsets) {
           setStmt.run(apiSetToRow(set));
+          recordLeftPool(set);
           counts.sets++;
           for (const bm of set.beatmaps ?? []) {
             if (bm.mode_int !== mode || !KEEP_STATUSES.has(bm.ranked)) continue;

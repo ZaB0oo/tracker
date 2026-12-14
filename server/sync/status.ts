@@ -68,6 +68,7 @@ export const running = {
   catalog: false,
   delta: false,
   enrichCatchup: false,
+  statusRecheck: false,
   seed: false,
   packsDelta: false,
   country: false,

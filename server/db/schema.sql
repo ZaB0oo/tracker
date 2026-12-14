@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS beatmapsets (
   creator_id INTEGER,
   source TEXT,
   tags TEXT,
-  status INTEGER NOT NULL,            -- 1 ranked, 2 approved, 4 loved
+  status INTEGER NOT NULL,            -- osu! status: 1 ranked, 2 approved, 4 loved, or what a set
+                                      -- that left them became (-2 graveyard, -1 WIP, 0 pending, 3 qualified)
   ranked_date TEXT,                   -- ISO 8601
   submitted_date TEXT,
   download_disabled INTEGER NOT NULL DEFAULT 0, -- DMCA / download removed
@@ -23,7 +24,8 @@ CREATE TABLE IF NOT EXISTS beatmaps (
   beatmapset_id INTEGER NOT NULL REFERENCES beatmapsets(id),
   ruleset INTEGER NOT NULL DEFAULT 0,
   version TEXT NOT NULL DEFAULT '',   -- difficulty name
-  status INTEGER NOT NULL,
+  status INTEGER NOT NULL,            -- same values. Only 1/2/4 diffs are inserted, a stored one that
+                                      -- leaves takes its new status: pools filter on b.status IN (1, 2, 4)
   total_length INTEGER,               -- seconds
   hit_length INTEGER,
   bpm REAL,
