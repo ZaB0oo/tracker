@@ -469,8 +469,7 @@ h1 { font-size: 21px; margin: 0; }
   border: 1px solid var(--border); border-radius: 13px; overflow: hidden;
 }
 .chip-custom:hover { border-color: var(--accent); }
-/* built-in searches: told apart from the saved presets, which carry a delete cross */
-.chip-quick { border-style: dashed; }
+.presetbar-empty { color: var(--fg-dim); font-size: 12px; }
 
 /* global ruleset switcher (header tabs) */
 .ruleset-tabs {
