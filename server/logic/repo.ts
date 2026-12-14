@@ -213,8 +213,8 @@ export function refreshBest(
  * leaderboard existed (played while graveyard, ranked/loved later: osu!
  * wipes those, the map must be replayed). Bests/played are then recomputed
  * for the affected maps. Idempotent and cheap when clean.
- * Scores on a map that was UNRANKED stay: its row keeps the real status, so
- * the pools already leave it out, and its scores are history.
+ * Scores of an UNRANKED map are already gone: dropMapsOutsideThePool
+ * deletes the map and its scores together.
  */
 export function cleanupPreLeaderboardScores(): { deleted: number; maps: number } {
   const db = getDb();

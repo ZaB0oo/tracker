@@ -353,11 +353,6 @@ export const STATUS_LABELS: Record<number, string> = {
   1: "Ranked",
   2: "Approved",
   4: "Loved",
-  // a stored map that was unranked keeps its scores and shows its new status
-  0: "Pending",
-  "-1": "WIP",
-  "-2": "Graveyard",
-  3: "Qualified",
 };
 
 export const FC_LABELS: Record<number, string> = {

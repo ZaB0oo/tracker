@@ -32,7 +32,7 @@ const MIGRATIONS: ((d: DatabaseSync) => void)[] = [
   flagStdAsStarted,
   addRulesetToEvents,
   seedDefaultMetrics,
-  dropOrphanPlayedMarkers,
+  dropMapsOutsideThePool,
 ];
 
 export function migrate(d: DatabaseSync): void {
@@ -393,14 +393,21 @@ function addRulesetToEvents(d: DatabaseSync): void {
 }
 
 /**
- * Played markers whose beatmaps row is gone (recreated after the map was
- * removed) read as eternal never-fetched holes to the healing.
- * (A purge of every diff outside ranked/approved/loved ran here too, for
- * graveyard/WIP diffs older versions imported. Since the catalog records maps
- * that LEAVE the pool with their real status, such a row is an unranked map
- * whose scores are history: it stays, and every pool query filters on
- * b.status.)
+ * Only ranked (1), approved (2) and loved (4) diffs are kept. A diff that
+ * leaves them (unranked, dropped from loved) is forgotten with everything
+ * tied to it, like on osu! where its leaderboard is wiped: a re-rank imports
+ * it again as a new map and its scores are fetched again. Also catches the
+ * graveyard/WIP diffs older versions imported. Runs at start and right after
+ * the catalog writes a diff's new status (recordLeftPool).
  */
-function dropOrphanPlayedMarkers(d: DatabaseSync): void {
+export function dropMapsOutsideThePool(d: DatabaseSync): void {
+  if (d.prepare("SELECT 1 FROM beatmaps WHERE status NOT IN (1, 2, 4) LIMIT 1").get()) {
+    const gone = "SELECT id FROM beatmaps WHERE status NOT IN (1, 2, 4)";
+    for (const table of ["scores", "beatmap_user", "convert_attrs", "modded_sr", "country_events", "global_events"])
+      d.exec(`DELETE FROM ${table} WHERE beatmap_id IN (${gone})`);
+    d.exec("DELETE FROM beatmaps WHERE status NOT IN (1, 2, 4)");
+  }
+  // played markers whose beatmaps row is ALREADY gone (recreated after the
+  // map was removed) read as eternal never-fetched holes to the healing
   d.exec("DELETE FROM beatmap_user WHERE beatmap_id NOT IN (SELECT id FROM beatmaps)");
 }

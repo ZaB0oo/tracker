@@ -103,10 +103,15 @@ const stats = async () => {
 };
 const statuses = (setId: number) =>
   getDb().prepare("SELECT id, status FROM beatmaps WHERE beatmapset_id = ? ORDER BY id").all(setId);
+// rows of a diff in scores, beatmap_user, convert_attrs, modded_sr, country_events
+const tied = (id: number) =>
+  ["scores", "beatmap_user", "convert_attrs", "modded_sr", "country_events"].map(
+    (t) => (getDb().prepare(`SELECT COUNT(*) n FROM ${t} WHERE beatmap_id = ?`).get(id) as { n: number }).n
+  );
 const quietLog = () => vi.spyOn(console, "log").mockImplementation(() => {});
 
 describe("a ranked set that gets unranked", () => {
-  it("leaves the totals, the clears and the score sums, keeps its rows and scores", async () => {
+  it("leaves the totals, the clears and the score sums, its rows and scores are deleted", async () => {
     api.set = set(UNRANKED, 1, [diff(1001, UNRANKED, 1), diff(1002, UNRANKED, 1)]);
     expect((await importOneSet(UNRANKED)).newIds).toEqual([1001, 1002]);
     api.set = set(STAYS, 1, [diff(2001, STAYS, 1)]);
@@ -124,6 +129,9 @@ describe("a ranked set that gets unranked", () => {
               (1002, 0, 0, NULL, '2026-03-02T00:00:00Z'),
               (2001, 0, 0, NULL, '2026-03-02T00:00:00Z')`
     ).run();
+    db.prepare("INSERT INTO convert_attrs (beatmap_id, ruleset, star_rating) VALUES (1001, 1, 3.1)").run();
+    db.prepare("INSERT INTO modded_sr (beatmap_id, ruleset, mods, star_rating) VALUES (1001, 0, 'DT', 6.2)").run();
+    db.prepare("INSERT INTO country_events (beatmap_id, ruleset, event, at) VALUES (1001, 0, 'gained', '2026-03-02')").run();
 
     const before = await stats();
     expect(before).toMatchObject({
@@ -150,24 +158,21 @@ describe("a ranked set that gets unranked", () => {
     });
     expect(after.y2026).toMatchObject({ total: 1, played: 0 });
     expect(after.ranked).toMatchObject({ total: 1, played: 0 });
-    expect(statuses(UNRANKED)).toEqual([
-      { id: 1001, status: 0 },
-      { id: 1002, status: 0 },
-    ]);
+    // gone like on osu!: the diffs and everything tied to them
+    expect(statuses(UNRANKED)).toEqual([]);
+    expect(tied(1001)).toEqual([0, 0, 0, 0, 0]);
+    expect(statuses(STAYS)).toEqual([{ id: 2001, status: 1 }]);
 
-    // a restart (migrations, startup cleanups) keeps the rows and the score
-    closeDb();
-    const { cleanupPreLeaderboardScores } = await import("../logic/repo.js");
-    cleanupPreLeaderboardScores();
-    expect(statuses(UNRANKED)).toHaveLength(2);
-    expect(getDb().prepare("SELECT id FROM scores WHERE beatmap_id = 1001").all()).toEqual([
-      { id: 5001 },
-    ]);
+    // ranked again later: the diffs come back as new maps, the old score
+    // does not count (it is gone, the map has to be replayed)
+    api.set = set(UNRANKED, 1, [diff(1001, UNRANKED, 1), diff(1003, UNRANKED, 1)]);
+    expect((await importOneSet(UNRANKED)).newIds).toEqual([1001, 1003]);
+    expect(await stats()).toMatchObject({ total: 3, played: 0, lazer: 0 });
   });
 });
 
 describe("only some diffs of a set leave", () => {
-  it("demotes the diffs listed outside 1/2/4, never the ones the payload omits", async () => {
+  it("deletes the diffs listed outside 1/2/4, never the ones the payload omits", async () => {
     api.set = set(LOVED, 4, [diff(3001, LOVED, 4), diff(3002, LOVED, 4), diff(3003, LOVED, 4)]);
     await importOneSet(LOVED);
     // 3002 dropped from loved, 3003 missing from the answer (a payload
@@ -181,7 +186,6 @@ describe("only some diffs of a set leave", () => {
     log.mockRestore();
     expect(statuses(LOVED)).toEqual([
       { id: 3001, status: 4 },
-      { id: 3002, status: -2 },
       { id: 3003, status: 4 },
     ]);
   });
@@ -206,13 +210,25 @@ describe("automatic status re-check", () => {
     const log = quietLog();
     expect(await recheckStatuses()).toEqual({ sets: 1, newIds: [] });
     log.mockRestore();
-    expect(api.asked).toEqual([[4002, 4001, 3003, 3001, 2001]]);
-    expect(statuses(LATER)).toEqual([
-      { id: 4001, status: 0 },
-      { id: 4002, status: 0 },
-    ]);
+    expect(api.asked).toEqual([[4002, 4001, 3003, 3001, 2001, 1003, 1001]]);
+    expect(statuses(LATER)).toEqual([]);
     // round finished: the next one starts now, from the newest diff again
     expect(getState("status_recheck_cursor")).toBe("");
     expect(Date.now() - Date.parse(getState("status_recheck_round_at")!)).toBeLessThan(60_000);
+  });
+});
+
+describe("a row left by 1.39.0 (an unranked diff kept with its status)", () => {
+  it("is deleted with its scores at the next start", async () => {
+    const db = getDb();
+    db.prepare("UPDATE beatmaps SET status = 0 WHERE id = 2001").run();
+    db.prepare(
+      `INSERT INTO scores (id, beatmap_id, user_id, ruleset, ended_at, rank, accuracy,
+         max_combo, total_score, fc_state, passed)
+       VALUES (5002, 2001, 1, 0, '2026-03-02T00:00:00Z', 'A', 0.9, 500, 700000, 2, 1)`
+    ).run();
+    closeDb();
+    expect(statuses(STAYS)).toEqual([]); // getDb() reopens: migrations run
+    expect(tied(2001)).toEqual([0, 0, 0, 0, 0]);
   });
 });

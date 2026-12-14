@@ -7,6 +7,7 @@
  */
 import { config } from "../config.js";
 import { getDb, getState, setState, transaction } from "../db/db.js";
+import { dropMapsOutsideThePool } from "../db/migrations.js";
 import { catalogRulesets, getStartedRulesets, sqlIn } from "../db/trackedRulesets.js";
 import { poolGrowth, poolWhere, shortModeName } from "../logic/rulesets.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
@@ -79,11 +80,11 @@ function upsertMapStmt() {
 
 /**
  * Stored diffs of `set` that left ranked/approved/loved (unranked, back to
- * pending, dropped from loved) take their real status. Skipping them like new
- * non-ranked diffs kept them counted forever: every pool query filters on
- * b.status. Rows are never deleted (their scores are history) and a diff we
- * never stored is still not inserted. When the whole set left (no diff kept),
- * local diffs its payload no longer lists follow the set's status.
+ * pending, dropped from loved) are deleted with their scores
+ * (dropMapsOutsideThePool): osu! wipes their leaderboard, and a re-rank
+ * brings them back as new diffs whose scores are fetched again. Skipping them
+ * like new non-ranked diffs kept them counted forever. When the whole set
+ * left (no diff kept), local diffs its payload no longer lists go too.
  */
 function recordLeftPool(set: ApiBeatmapset): void {
   const gone = (set.beatmaps ?? []).filter((bm) => !KEEP_STATUSES.has(bm.ranked));
@@ -115,8 +116,10 @@ function recordLeftPool(set: ApiBeatmapset): void {
     console.log(
       `[sync] unranked: set ${set.id} ${set.artist} - ${set.title}, ${left} diff(s) left ranked/loved`
     );
+  if (written === 0) return;
+  dropMapsOutsideThePool(db);
   // the pools just shrank: cached payloads must not serve the old catalog
-  if (written > 0) bumpScoresVersion();
+  bumpScoresVersion();
 }
 
 // ---------- Delta: new ranked/loved maps ----------
@@ -461,8 +464,8 @@ export async function verifyYear(
   const newBeatmapIds: number[] = [];
   for (const s of suspects) {
     try {
-      // an unranked suspect comes back with 0 diffs kept: the import records
-      // its local diffs' new status (recordLeftPool); a 404 changes nothing
+      // an unranked suspect comes back with 0 diffs kept: the import deletes
+      // its local diffs and their scores (recordLeftPool); a 404 changes nothing
       const { source, newIds } = await importOneSet(s.id);
       newBeatmapIds.push(...newIds);
       delisted.push({
