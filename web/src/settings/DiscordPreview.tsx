@@ -64,7 +64,7 @@ export function DiscordPreview({
         <div className="dc-avatar" />
         <div className="dc-msg-main">
           <div className="dc-head">
-            <span className="dc-username">osu!completionist</span>
+            <span className="dc-username">Full Clear</span>
             <span className="dc-badge">APP</span>
             <span className="dc-time">
               aujourd’hui à {pad(now.getHours())}:{pad(now.getMinutes())}

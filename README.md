@@ -1,4 +1,6 @@
-# osu! Completionist Tracker
+# Full Clear
+
+A completion tracker for osu!. Unofficial: not affiliated with or endorsed by osu!.
 
 Local desktop app that keeps your best score on every ranked, approved and loved difficulty of osu!, in all four modes, converts included. It gives you a sortable and filterable maps table, a completion dashboard, custom counters with milestones and charts, country #1 and global tops tracking and an OBS overlay. New scores show up a couple of minutes after you set them.
 
@@ -29,14 +31,14 @@ Local desktop app that keeps your best score on every ranked, approved and loved
 
 The four modes work the same way: own catalog, score import, country #1 and
 global tops sweeps, metrics, history, dashboard and overlay. Each one also
-counts the **converts**, the osu! maps playable in it, and a selector switches
+counts the **converts**, the standard maps playable in it, and a selector switches
 between all maps, its own maps or the converts only (mania adds 4K / 7K / other).
 
 Enabling a mode in Settings only unlocks its views. Nothing hits the API until
 you press its **Start initial sync**, and that first run takes days of polite
-API budget: its own maps first, the converts behind. Starting a non-std mode
-also reads the osu! catalog, since that is where its converts come from, but it
-never fetches osu! scores.
+API budget: its own maps first, the converts behind. Starting another mode
+also reads the standard catalog, since that is where its converts come from, but it
+never fetches standard scores.
 
 Per-mode rules come from the ppy/osu source: hit results, FC semantics, classic
 score formulas (mania's classic IS the standardised score), grade rules (mania
@@ -63,9 +65,9 @@ converts you played.
 
 Grab the installer for your OS from the **[latest release](https://github.com/ZaB0oo/tracker/releases/latest)**. No Node, no git, nothing else to install:
 
-- **Windows**: `osu-completionist-Setup-x.y.z.exe` (one-click install)
-- **macOS**: `osu-completionist-x.y.z-mac.dmg` (unsigned build: right-click → Open the first time)
-- **Linux**: `osu-completionist-x.y.z.AppImage`
+- **Windows**: `full-clear-Setup-x.y.z.exe` (one-click install)
+- **macOS**: `full-clear-x.y.z-mac.dmg` (unsigned build: right-click → Open the first time)
+- **Linux**: `full-clear-x.y.z.AppImage`
 
 On first launch the app offers to **import an existing `tracker.db`**, which keeps everything: scores, catalog, metrics, settings, credentials. You can also start fresh. Then open **Settings** and fill in the **osu! OAuth** section: create an application at https://osu.ppy.sh/home/account/edit#oauth with the callback URL `http://localhost:3727/api/auth/callback`, paste the client id/secret and your user id. A step-by-step guide is built into the settings dialog.
 
@@ -251,7 +253,7 @@ npm test    # rate limiter, FC logic, mods, metrics, search, SQL/JS twins
 - Country leaderboards require **osu!supporter**; without a connected account, country #1 features stay dormant.
 - osu! has no push for new scores: they are found by polling. Your own new bests are checked right away, but a snipe by another player only shows at the next re-check of that map, up to 7 days later with the default delays.
 - The initial global tops sweep spends one request per played map on the shared 60 req/min budget, so it takes about a day on a full account; positions outside the held top-100s only refresh when you set a new best on the map or via "Re-check all global tops" in the Maintenance menu.
-- On osu!, the rating computed for your mods can sit slightly under the one the site shows: the difficulty calculator this uses has not caught up with the last star rating update yet. taiko, catch and mania match it. Only the displayed rating is concerned.
+- In standard, the rating computed for your mods can sit slightly under the one the site shows: the difficulty calculator this uses has not caught up with the last star rating update yet. taiko, catch and mania match it. Only the displayed rating is concerned.
 - Star ratings for the rate-changing ramps (Wind Up, Wind Down, Adaptive Speed) stay the map's own: the rate moves during the play, and the difficulty calculator works on a fixed one. lazer shows them the same way.
 - `node:sqlite` prints an `ExperimentalWarning` at startup: harmless.
 - A mode's dashboard needs two days of history before its time machine has anything to show.

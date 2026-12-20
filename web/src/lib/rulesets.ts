@@ -1,6 +1,6 @@
 /** Per-ruleset hit-statistic fields (mirror of server/logic/rulesets.ts). */
 export const RULESET_NAMES: Record<number, string> = {
-  0: "osu!",
+  0: "standard",
   1: "taiko",
   2: "catch",
   3: "mania",

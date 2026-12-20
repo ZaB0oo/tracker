@@ -6,7 +6,7 @@ export async function postImportAny(input: string): Promise<{
   error?: string;
   kind?: string;
   setId?: number;
-  /** pool growth label from the server, e.g. "+3 osu! ranked" or "no new map" */
+  /** pool growth label from the server, e.g. "standard +3" or "no new map" */
   added?: string;
   statuses?: Record<string, number>;
 }> {

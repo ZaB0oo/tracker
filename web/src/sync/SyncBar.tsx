@@ -49,7 +49,7 @@ const actionLabels = (
     done: () => "Catalog re-scan started (tracked in the bar)",
   },
   ...Object.fromEntries(
-    ["osu!", "taiko", "catch", "mania"].flatMap((n, r) => [
+    ["standard", "taiko", "catch", "mania"].flatMap((n, r) => [
       [`backfill-pause/${r}`, { start: `Pausing the ${n} score import…`, done: () => `${n} score import paused (its passes are skipped)` }],
       [`backfill-resume/${r}`, { start: `Resuming the ${n} score import…`, done: () => `${n} score import resumed` }],
     ])
@@ -267,9 +267,9 @@ export function SyncBar({
               </button>
             );
           if (!rs.started) {
-            // Starting another mode already imports the osu! CATALOG (its maps
-            // are that mode's converts), but not your osu! scores: this button
-            // stays the way to actually track osu! itself.
+            // Starting another mode already imports the standard CATALOG (its maps
+            // are that mode's converts), but not your standard scores: this button
+            // stays the way to actually track standard itself.
             const stdIsConvertSource =
               rs.ruleset === 0 &&
               (s.rulesets ?? []).some((r) => r.ruleset !== 0 && r.started);
@@ -278,7 +278,7 @@ export function SyncBar({
                 className="primary"
                 title={
                   stdIsConvertSource
-                    ? "Adds your osu! scores. The catalog is already there for the converts."
+                    ? "Adds your standard scores. The catalog is already there for the converts."
                     : `Import the ${rs.name} catalog, then your scores. Takes days, resumable.`
                 }
                 onClick={() => act(action)}
@@ -301,7 +301,7 @@ export function SyncBar({
         {(() => {
           const pausedModes = s.backfillPausedModes ?? [];
           const viewedPaused = pausedModes.includes(ruleset);
-          const name = ruleset === 0 ? "osu!" : rsEntry?.name ?? "";
+          const name = ruleset === 0 ? "standard" : rsEntry?.name ?? "";
           if (viewedPaused)
             return (
               <button

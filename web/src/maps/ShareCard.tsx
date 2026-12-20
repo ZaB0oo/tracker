@@ -126,7 +126,7 @@ export function ShareCard({
         if (!blob) return;
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = `osu-completionist-${RULESET_NAMES[ruleset] ?? "osu!"}-${date.replaceAll("/", "-")}.png`;
+        a.download = `full-clear-${RULESET_NAMES[ruleset] ?? "standard"}-${date.replaceAll("/", "-")}.png`;
         a.click();
         URL.revokeObjectURL(a.href);
       }, "image/png");

@@ -51,8 +51,8 @@ export async function lbSweepGate(): Promise<void> {
  */
 export const DEFAULT_RECHECK_HOURS = 7 * 24;
 
-// Belt counter shared by both check functions: an empty leaderboard answer
-// on a held state requeues the map, until the BELT_MAX-th consecutive empty
+// Belt counter shared by both check functions: a leaderboard answer without me
+// on a held state requeues the map, until the BELT_MAX-th consecutive such
 // answer, which parks it: the check is stamped with the held state kept (no false loss, no
 // phantom snipe) and the stale-held requeue retries after the configured
 // delay. ponytail: in-memory, resets on restart; a durably delisted map

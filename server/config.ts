@@ -60,7 +60,7 @@ export const config = {
   apiRpm: 50,
   pollIntervalSeconds: Number(process.env.POLL_INTERVAL_SECONDS ?? 120),
   userAgent:
-    "osu-completionist-tracker (single-user; https://github.com/osu-completionist-tracker)",
+    "full-clear (single-user; https://github.com/ZaB0oo/tracker)",
   apiBase: "https://osu.ppy.sh/api/v2",
   oauthTokenUrl: "https://osu.ppy.sh/oauth/token",
   // "solo score" format (lazer + legacy fields in the same response)

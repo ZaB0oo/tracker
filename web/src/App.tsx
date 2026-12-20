@@ -30,7 +30,7 @@ const isActivityWindow = new URLSearchParams(window.location.search).has("activi
 const isOverlayWindow = new URLSearchParams(window.location.search).has("overlay");
 
 const RULESET_TABS: [number, string][] = [
-  [0, "osu!"],
+  [0, "standard"],
   [1, "taiko"],
   [2, "catch"],
   [3, "mania"],
@@ -111,7 +111,7 @@ export default function App() {
       )}
       <header>
         <h1>
-          osu!<span className="accent">completionist</span>
+          Full <span className="accent">Clear</span>
           {ver && <span className="app-version">v{ver.current}</span>}
           {ver?.update && (
             <a

@@ -1,5 +1,5 @@
 @echo off
-REM osu! completionist tracker launcher: double-click and go.
+REM Full Clear launcher: double-click and go.
 REM Builds on first launch (or after a code update), then runs the server in
 REM production mode (no npm run dev, no hot reload).
 cd /d "%~dp0"
@@ -18,7 +18,7 @@ REM Open the browser once the server is ready (2 s of margin)
 start "" cmd /c "timeout /t 2 >nul & start http://localhost:3727"
 
 echo.
-echo === osu! completionist tracker - http://localhost:3727 ===
+echo === Full Clear - http://localhost:3727 ===
 echo (closing this window stops the server)
 echo.
 node dist\server\index.js

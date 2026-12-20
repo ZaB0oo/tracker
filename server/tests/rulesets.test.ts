@@ -226,13 +226,13 @@ describe("poolGrowth", () => {
       [0, 112],
       [2, 50],
     ]);
-    expect(poolGrowth(before, after)).toEqual({ total: 12, label: "osu! +12" });
+    expect(poolGrowth(before, after)).toEqual({ total: 12, label: "standard +12" });
   });
 
   it("sums the modes for the gate but names each one", () => {
     const g = poolGrowth(new Map([[1, 10], [3, 5]]), new Map([[1, 13], [3, 6]]));
     expect(g.total).toBe(4);
-    expect(g.label).toBe("osu!taiko +3, osu!mania +1");
+    expect(g.label).toBe("taiko +3, mania +1");
   });
 
   it("says so when nothing entered a pool (the old counter said +200)", () => {
@@ -244,7 +244,7 @@ describe("poolGrowth", () => {
 
   it("treats a newly started mode (absent from the snapshot) as growth", () => {
     expect(poolGrowth(new Map([[0, 10]]), new Map([[0, 10], [2, 7]])).label).toBe(
-      "osu!catch +7"
+      "catch +7"
     );
   });
 });

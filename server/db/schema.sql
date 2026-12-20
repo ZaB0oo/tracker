@@ -1,4 +1,4 @@
--- osu! Completionist Tracker schema.
+-- Full Clear schema.
 -- `ruleset` everywhere so taiko/catch/mania can be added later (0 = osu! standard).
 
 CREATE TABLE IF NOT EXISTS beatmapsets (

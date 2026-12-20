@@ -61,7 +61,7 @@ export function AdvancedSettings({
   ruleset?: number;
 }) {
   useEscape(onClose); // Esc closes the top-most modal
-  const modeName = RULESET_NAMES[ruleset] ?? "osu!";
+  const modeName = RULESET_NAMES[ruleset] ?? "standard";
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["settings"], queryFn: fetchSettings });
   const country = useCountryCode();
@@ -350,15 +350,15 @@ export function AdvancedSettings({
         <h3>Rulesets</h3>
         <p className="set-note">
           Each extra ruleset enumerates its own catalog and imports your scores on its maps
-          AND the converts (std maps played in that mode): days of API budget
-          the first time, resumable. Disabling a mode (osu! included) stops its
+          AND the converts (standard maps played in that mode): days of API budget
+          the first time, resumable. Disabling a mode (standard included) stops its
           polling, score import and sweeps; its views stay readable. At least one
           mode must stay enabled.
         </p>
         <div className="mb-inline">
           {(
             [
-              [0, "osu!"],
+              [0, "standard"],
               [1, "taiko"],
               [2, "catch"],
               [3, "mania"],

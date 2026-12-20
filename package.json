@@ -1,6 +1,6 @@
 {
   "name": "osu-completionist-tracker",
-  "version": "1.39.1",
+  "version": "1.40.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.js",
@@ -28,7 +28,7 @@
   },
   "build": {
     "appId": "com.zaboo.osucompletionist",
-    "productName": "osu!completionist",
+    "productName": "Full Clear",
     "asar": false,
     "files": [
       "desktop/**/*",
@@ -39,7 +39,7 @@
     "directories": {
       "output": "release"
     },
-    "artifactName": "osu-completionist-Setup-${version}.${ext}",
+    "artifactName": "full-clear-Setup-${version}.${ext}",
     "win": {
       "target": "nsis",
       "icon": "desktop/icon.ico"
@@ -54,13 +54,13 @@
         "zip"
       ],
       "icon": "desktop/icon.png",
-      "artifactName": "osu-completionist-${version}-mac.${ext}"
+      "artifactName": "full-clear-${version}-mac.${ext}"
     },
     "linux": {
       "target": "AppImage",
       "icon": "desktop/icon.png",
-      "executableName": "osu-completionist",
-      "artifactName": "osu-completionist-${version}.${ext}"
+      "executableName": "full-clear",
+      "artifactName": "full-clear-${version}.${ext}"
     },
     "publish": {
       "provider": "github",

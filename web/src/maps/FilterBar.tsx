@@ -311,7 +311,7 @@ export function FilterBar({
                 ? local.metricMissing.ids.length > 1
                   ? `Left to do - ${local.metricMissing.name}`
                   : `${local.metricMissing.matching ? "To fix" : "Missing"} - ${local.metricMissing.name}`
-                : "osu!completionist"
+                : "Full Clear"
             }
             submitLabel={naming === "lazer" ? "Import into lazer" : "Download"}
             onClose={() => setNaming(null)}

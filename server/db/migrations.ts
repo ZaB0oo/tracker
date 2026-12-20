@@ -33,6 +33,7 @@ const MIGRATIONS: ((d: DatabaseSync) => void)[] = [
   addRulesetToEvents,
   seedDefaultMetrics,
   dropMapsOutsideThePool,
+  requeueDoubtfulCountryLosses,
 ];
 
 export function migrate(d: DatabaseSync): void {
@@ -410,4 +411,28 @@ export function dropMapsOutsideThePool(d: DatabaseSync): void {
   // played markers whose beatmaps row is ALREADY gone (recreated after the
   // map was removed) read as eternal never-fetched holes to the healing
   d.exec("DELETE FROM beatmap_user WHERE beatmap_id NOT IN (SELECT id FROM beatmaps)");
+}
+
+/**
+ * Up to 1.39.1 a leaderboard returned without my score recorded a country #1
+ * loss that never happened, and a lost map is not re-checked on its own. Queue
+ * the doubtful ones once: lost to a score already over 14 days old, which the
+ * earlier checks had seen below mine. country_seen_at NULL puts them ahead of
+ * the sweep's backlog. The check decides (applyCountryCheck): a loss the
+ * leaderboard disproves is deleted, the others stay.
+ */
+function requeueDoubtfulCountryLosses(d: DatabaseSync): void {
+  if (stateOf(d, "country_losses_requeued") !== undefined) return;
+  const { changes } = d
+    .prepare(
+      `UPDATE beatmap_user SET country_checked_at = NULL, country_seen_at = NULL
+       WHERE country_first = 0 AND EXISTS (
+         SELECT 1 FROM country_events e
+         WHERE e.id = (SELECT MAX(id) FROM country_events x
+                       WHERE x.beatmap_id = beatmap_user.beatmap_id AND x.ruleset = beatmap_user.ruleset)
+           AND e.event = 'lost' AND datetime(e.score_at) < datetime(e.at, '-14 days'))`
+    )
+    .run();
+  setStateOf(d, "country_losses_requeued", "v1");
+  if (changes) console.log(`[db] migration: ${changes} doubtful country #1 loss(es) queued for a re-check`);
 }

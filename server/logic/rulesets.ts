@@ -50,7 +50,7 @@ export const RULESETS: Record<RulesetId, RulesetDef> = {
   [RULESET_OSU]: {
     id: RULESET_OSU,
     apiName: "osu",
-    name: "osu!",
+    name: "standard",
     hitFields: [
       { key: "great", label: "300s" },
       { key: "ok", label: "100s" },
@@ -61,7 +61,7 @@ export const RULESETS: Record<RulesetId, RulesetDef> = {
   [RULESET_TAIKO]: {
     id: RULESET_TAIKO,
     apiName: "taiko",
-    name: "osu!taiko",
+    name: "taiko",
     hitFields: [
       { key: "great", label: "Greats" },
       { key: "ok", label: "Goods (150)" },
@@ -71,7 +71,7 @@ export const RULESETS: Record<RulesetId, RulesetDef> = {
   [RULESET_CATCH]: {
     id: RULESET_CATCH,
     apiName: "fruits",
-    name: "osu!catch",
+    name: "catch",
     hitFields: [
       { key: "great", label: "Fruits" },
       { key: "large_tick_hit", label: "Droplets" },
@@ -83,7 +83,7 @@ export const RULESETS: Record<RulesetId, RulesetDef> = {
   [RULESET_MANIA]: {
     id: RULESET_MANIA,
     apiName: "mania",
-    name: "osu!mania",
+    name: "mania",
     hitFields: [
       { key: "perfect", label: "Perfects (305)" },
       { key: "great", label: "Greats (300)" },
@@ -99,11 +99,9 @@ export function rulesetDef(id: number): RulesetDef {
   return RULESETS[(id as RulesetId) in RULESETS ? (id as RulesetId) : RULESET_OSU];
 }
 
-/** Short display name: "osu!", "taiko", "catch", "mania". */
+/** Display name: "standard", "taiko", "catch", "mania". */
 export function shortModeName(ruleset: number): string {
-  return ruleset === RULESET_OSU
-    ? "osu!"
-    : rulesetDef(ruleset).name.replace("osu!", "");
+  return rulesetDef(ruleset).name;
 }
 
 /** Safe ruleset from a query param (default osu!). */

@@ -77,7 +77,7 @@ server.on("error", (e: NodeJS.ErrnoException) => {
     // this, the dev web UI silently proxies to the OTHER instance and its
     // database, very confusing. Fail loudly instead.
     console.error(
-      `[server] port ${config.port} is already in use: another osu!completionist ` +
+      `[server] port ${config.port} is already in use: another Full Clear ` +
         "is running (check the tray icon of the desktop app, or an old dev " +
         "server). Close it, or you will be looking at ITS database through this UI."
     );

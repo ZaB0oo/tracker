@@ -104,7 +104,7 @@ async function runBackfill(): Promise<void> {
         continue; // paused mode: skip
       }
       backfillPass.label =
-        pass.label === "score import" ? "score import (osu!)" : pass.label;
+        pass.label === "score import" ? "score import (standard)" : pass.label;
       backfillPass.ruleset = pass.ruleset;
       const nextBatch = db.prepare(
         `SELECT b.id FROM beatmaps b

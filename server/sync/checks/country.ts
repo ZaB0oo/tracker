@@ -9,7 +9,7 @@ import { rulesetDef } from "../../logic/rulesets.js";
 import { bumpScoresVersion } from "../../logic/scoreSql.js";
 import { updateBestHonors } from "../../notify/bestPosts.js";
 import { notifyCountryFirstLost } from "../../notify/lossPosts.js";
-import { getCountryTop } from "../../osu/api.js";
+import { getCountryTopScores } from "../../osu/api.js";
 import { isUserConnected } from "../../osu/auth.js";
 import { getStoredCountryCode } from "../../osu/profile.js";
 import type { SoloScore } from "../../osu/types.js";
@@ -32,7 +32,7 @@ import {
  */
 export function applyCountryCheck(
   beatmapId: number,
-  top: SoloScore | null,
+  scores: SoloScore[],
   recordInitial: boolean,
   ruleset = 0
 ): void {
@@ -44,22 +44,24 @@ export function applyCountryCheck(
     .get(beatmapId, ruleset) as
     | { country_first: number; country_checked_at: string | null }
     | undefined;
+  const top = scores[0] ?? null;
   const isFirst = top && top.user_id === config.osuUserId ? 1 : 0;
   const wasChecked = prev?.country_checked_at != null;
   const prevFirst = prev?.country_first ?? 0;
-  // A held #1 with an EMPTY leaderboard is never a real snipe: my own
-  // eligible score was on that leaderboard, and a genuine snipe returns
-  // the sniper's score on top, not nothing. An empty response is a
-  // degraded fetch: keep the held state, requeue the map for a retry, and
-  // record nothing (a false "lost" would now notify a phantom snipe).
-  if (top == null && prevFirst === 1) {
+  // A held #1 whose leaderboard does not list me AT ALL is never a real
+  // snipe: a genuine one leaves my score right below the sniper's. osu!
+  // sometimes answers with an empty board, or with everyone but me (the old
+  // runner-up then reads as a sniper). Both are degraded fetches: keep the
+  // held state, requeue the map for a retry, and record nothing (a false
+  // "lost" would now notify a phantom snipe).
+  if (prevFirst === 1 && !scores.some((s) => s.user_id === config.osuUserId)) {
     if (beltHit(`c${ruleset}:${beatmapId}`)) {
       db.prepare(
         "UPDATE beatmap_user SET country_checked_at = NULL WHERE beatmap_id = ? AND ruleset = ?"
       ).run(beatmapId, ruleset);
       logActivity(
         "country #1",
-        () => `${mapLabel(beatmapId)} · empty leaderboard on a held #1, retrying later`
+        () => `${mapLabel(beatmapId)} · my score is missing from the leaderboard of a held #1, retrying later`
       );
       return;
     }
@@ -68,7 +70,7 @@ export function applyCountryCheck(
     ).run(beatmapId, ruleset);
     logActivity(
       "country #1",
-      () => `${mapLabel(beatmapId)} · empty leaderboard ${BELT_MAX} times on a held #1, parked until the stale re-check`
+      () => `${mapLabel(beatmapId)} · my score is missing from the leaderboard of a held #1 ${BELT_MAX} times, parked until the stale re-check`
     );
     return;
   }
@@ -78,7 +80,15 @@ export function applyCountryCheck(
   // established it, even if country_checked_at was reset to NULL for the re-check).
   // Gains stay silent during the initial sweep.
   const shouldRecord = prevFirst === 1 || wasChecked || recordInitial;
-  if (shouldRecord && prevFirst !== isFirst) {
+  const falseLoss = isFirst === 1 && prevFirst === 0 ? findFalseLoss(beatmapId, scores, ruleset) : null;
+  if (falseLoss != null) {
+    db.prepare("DELETE FROM country_events WHERE id = ?").run(falseLoss);
+    bumpScoresVersion();
+    logActivity(
+      "country #1",
+      () => `${mapLabel(beatmapId)} · still #1 with the same score, false loss removed from the history`
+    );
+  } else if (shouldRecord && prevFirst !== isFirst) {
     db.prepare(
       `INSERT INTO country_events (beatmap_id, ruleset, event, at, score_at, by_user_id, by_username)
        VALUES (?, ?, ?, datetime('now'), ?, ?, ?)`
@@ -108,6 +118,27 @@ export function applyCountryCheck(
   // a recently notified best may have missed this honor (leaderboard lag):
   // let the Discord module edit the posted message. No-op when unwatched.
   updateBestHonors(beatmapId, ruleset);
+}
+
+/**
+ * I lead this board: id of the map's last event if it is a loss the board
+ * disproves, i.e. the very score that "sniped" me sits below one I had already
+ * set by then. A sniper who left the board (country change, restriction)
+ * proves nothing: that loss was real and stays.
+ */
+function findFalseLoss(beatmapId: number, scores: SoloScore[], ruleset: number): number | null {
+  const loss = getDb()
+    .prepare(
+      `SELECT id, score_at, by_user_id FROM country_events
+       WHERE id = (SELECT MAX(id) FROM country_events WHERE beatmap_id = ? AND ruleset = ?)
+         AND event = 'lost' AND datetime(at) >= datetime(?)`
+    )
+    .get(beatmapId, ruleset, scores[0].ended_at) as
+    | { id: number; score_at: string | null; by_user_id: number | null }
+    | undefined;
+  return loss && scores.some((s) => s.user_id === loss.by_user_id && s.ended_at === loss.score_at)
+    ? loss.id
+    : null;
 }
 
 /** Delay (hours) before re-checking a held country #1, configurable in the UI. */
@@ -155,8 +186,9 @@ export async function runCountryFastLane(): Promise<void> {
   for (const { id, r } of rows) {
     try {
       await lbSweepGate(); // same endpoint budget as the sweeps
-      const top = await getCountryTop(id, "high", rulesetDef(r).apiName);
-      applyCountryCheck(id, top, true, r);
+      const scores = await getCountryTopScores(id, "high", rulesetDef(r).apiName);
+      const top = scores[0];
+      applyCountryCheck(id, scores, true, r);
       logActivity(
         "country #1",
         () =>
@@ -247,9 +279,10 @@ export async function runCountrySweep(force = false): Promise<void> {
         if (!countryWanted) break;
         try {
           await lbSweepGate();
-          const top = await getCountryTop(id, "low", rulesetDef(r).apiName);
+          const scores = await getCountryTopScores(id, "low", rulesetDef(r).apiName);
+          const top = scores[0];
           const cc = getStoredCountryCode();
-          applyCountryCheck(id, top, false, r);
+          applyCountryCheck(id, scores, false, r);
           done++;
           logActivity(
               `${cc ? `#1 ${cc}` : "country #1"} sweep`,
@@ -297,8 +330,8 @@ const COUNTRY_CONFIRM_DELAY_MS = 2 * 60_000;
 export function scheduleCountryConfirm(beatmapId: number, ruleset = 0): void {
   const t = setTimeout(() => {
     if (!isUserConnected()) return;
-    getCountryTop(beatmapId, "high", rulesetDef(ruleset).apiName)
-      .then((top) => applyCountryCheck(beatmapId, top, true, ruleset))
+    getCountryTopScores(beatmapId, "high", rulesetDef(ruleset).apiName)
+      .then((scores) => applyCountryCheck(beatmapId, scores, true, ruleset))
       .catch((e) => logError(e, `deferred country check map ${beatmapId}`));
   }, COUNTRY_CONFIRM_DELAY_MS);
   t.unref(); // never keeps the process alive

@@ -158,7 +158,7 @@ export async function sendTest(): Promise<string | null> {
         body: JSON.stringify({
           embeds: [
             {
-              title: "osu! completionist tracker",
+              title: "Full Clear",
               description: "Test notification: webhook configured correctly ✅",
               color: PINK,
               author: profileAuthor(),

@@ -89,7 +89,7 @@ export async function buildCollectionDb(
   }
 
   const md5s = rows.map((r) => md5ById.get(r.id)).filter((x): x is string => Boolean(x));
-  const name = String(q.name ?? "osu!completionist").slice(0, 120) || "osu!completionist";
+  const name = String(q.name ?? "Full Clear").slice(0, 120) || "Full Clear";
   const header = Buffer.alloc(8);
   header.writeInt32LE(20220101, 0); // osu! version stamp (format is stable)
   header.writeInt32LE(1, 4); // one collection

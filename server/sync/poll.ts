@@ -311,7 +311,7 @@ async function checkCountryNow(
       // that losses notify, ping Discord with it), then a false "gained"
       // when the confirmation lands. Keep the held state untouched and let
       // the deferred confirm below decide whether the loss is real.
-      if (!(wasFirst && !stillFirst)) applyCountryCheck(id, top, true, mode);
+      if (!(wasFirst && !stillFirst)) applyCountryCheck(id, countryScores, true, mode);
       // Discord: mark the best as "country #1 at submit time" (display only,
       // no country event notifications). The runner-up is the previous
       // holder, the player this score just sniped.

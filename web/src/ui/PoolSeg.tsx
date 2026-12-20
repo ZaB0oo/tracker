@@ -3,7 +3,7 @@ import type { PoolMode } from "../types";
 const OPTIONS: [PoolMode, string, string][] = [
   ["all", "All", "Its own maps plus the converts, like your osu! profile"],
   ["specific", "Specifics", "Only the maps made for this mode"],
-  ["converts", "Converts", "Only the osu! maps playable in this mode"],
+  ["converts", "Converts", "Only the standard maps playable in this mode"],
 ];
 
 /**

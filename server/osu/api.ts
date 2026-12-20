@@ -6,20 +6,8 @@ import { type Priority, RetryableError } from "./rateLimiter.js";
 import type { ApiBeatmap, ApiBeatmapset, BeatmapsetSearchResponse, SoloScore } from "./types.js";
 
 /**
- * Top of a map's COUNTRY leaderboard (country of the connected account).
- * Requires osu!supporter. null if the map has no country score.
- */
-export async function getCountryTop(
-  beatmapId: number,
-  priority: Priority = "low",
-  modeName = "osu"
-): Promise<SoloScore | null> {
-  return (await getCountryTopScores(beatmapId, priority, modeName))[0] ?? null;
-}
-
-/**
- * First two scores of a map's country leaderboard: when my fresh score is #1,
- * the runner-up is the previous holder (the player I just sniped).
+ * A map's COUNTRY leaderboard (country of the connected account), best first.
+ * Requires osu!supporter. Empty if the map has no country score.
  */
 export async function getCountryTopScores(
   beatmapId: number,
@@ -55,7 +43,7 @@ export async function getCountryTopScores(
     const json = (await res.json()) as {
       scores: SoloScore[];
     };
-    return json.scores.slice(0, 2);
+    return json.scores;
   }, priority);
 }
 

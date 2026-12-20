@@ -36,8 +36,11 @@ const ICON = path.join(import.meta.dirname, "icon.png");
 
 const startHidden = process.argv.includes("--hidden");
 
+const APP_NAME = "Full Clear";
+
 // Explicit, stable data location (%AppData%\osu-completionist), otherwise
 // dev runs ("electron desktop/main.js") default to %AppData%\Electron.
+// The app's former name, kept on purpose: the database lives there.
 app.setName("osu-completionist");
 app.setPath("userData", path.join(app.getPath("appData"), "osu-completionist"));
 
@@ -73,7 +76,7 @@ function maybeImportDb() {
   if (fs.existsSync(target)) return;
   const choice = dialog.showMessageBoxSync({
     type: "question",
-    title: "osu!completionist",
+    title: APP_NAME,
     message: "Welcome!",
     detail:
       "If you already used the tracker (source install), you can import your " +
@@ -100,7 +103,7 @@ function maybeImportDb() {
       if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, target + ext);
   } catch (e) {
     dialog.showErrorBox(
-      "osu!completionist",
+      APP_NAME,
       `Could not import the database:\n${e instanceof Error ? e.message : e}`
     );
   }
@@ -111,7 +114,7 @@ function startServer() {
   const entry = path.join(ROOT, "dist", "server", "index.js");
   if (!fs.existsSync(entry)) {
     dialog.showErrorBox(
-      "osu!completionist",
+      APP_NAME,
       `Server build not found:\n${entry}\n\nRun "npm run build" first (dev), or reinstall the app.`
     );
     app.quit();
@@ -133,7 +136,7 @@ function startServer() {
     serverProc = null;
     if (code !== 0 && !quitting) {
       dialog.showErrorBox(
-        "osu!completionist",
+        APP_NAME,
         `The tracker server stopped unexpectedly (code ${code}).`
       );
       app.quit();
@@ -170,7 +173,7 @@ function showWindow() {
     minHeight: 600,
     autoHideMenuBar: true,
     backgroundColor: "#16121f",
-    title: "osu!completionist",
+    title: APP_NAME,
     icon: ICON,
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
@@ -198,7 +201,7 @@ function showWindow() {
         buttons: ["Keep it running", "Quit"],
         defaultId: 0,
         cancelId: 0,
-        title: "osu!completionist",
+        title: APP_NAME,
         message: "Close the window, or quit?",
         detail:
           "Kept in the tray, the tracker keeps picking up your new scores. Quitting stops it.",
@@ -242,13 +245,29 @@ function doQuit() {
   app.quit();
 }
 
+// ---------- start with Windows ----------
+/**
+ * The exe was called osu!completionist.exe before v1.40.0, and Windows names
+ * the startup entry after the product: the old entry points at a file the
+ * update removed. Move it to the current exe, as enabled as it was.
+ */
+function migrateAutostart() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  const oldExe = path.join(path.dirname(process.execPath), "osu!completionist.exe");
+  // quoted: Electron parses this path as a command line
+  for (const { name, enabled } of app.getLoginItemSettings({ path: `"${oldExe}"` }).launchItems) {
+    app.setLoginItemSettings({ openAtLogin: false, name });
+    app.setLoginItemSettings({ openAtLogin: true, enabled, args: ["--hidden"] });
+  }
+}
+
 // ---------- tray ----------
 function refreshTrayMenu() {
   if (!tray) return;
   const login = app.getLoginItemSettings();
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Open osu!completionist", click: () => showWindow() },
+      { label: `Open ${APP_NAME}`, click: () => showWindow() },
       {
         label: "Open the data folder",
         click: () => void shell.openPath(dataDir()),
@@ -292,7 +311,7 @@ function refreshTrayMenu() {
 function createTray() {
   const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
   tray = new Tray(img);
-  tray.setToolTip(`osu!completionist · http://localhost:${PORT}`);
+  tray.setToolTip(`${APP_NAME} · http://localhost:${PORT}`);
   tray.on("click", () => showWindow());
   refreshTrayMenu();
 }
@@ -313,7 +332,7 @@ function setupAutoUpdate() {
   autoUpdater.on("update-downloaded", (info) => {
     const choice = dialog.showMessageBoxSync({
       type: "info",
-      title: "osu!completionist",
+      title: APP_NAME,
       message: `Update v${info.version} is ready`,
       detail:
         "It will be applied the next time the app starts, or restart now. " +
@@ -340,7 +359,7 @@ ipcMain.on("confirm-sync", (e, message) => {
     buttons: ["OK", "Cancel"],
     defaultId: 0,
     cancelId: 1,
-    title: "osu!completionist",
+    title: APP_NAME,
     message: String(message),
   };
   e.returnValue =
@@ -350,7 +369,7 @@ ipcMain.on("alert-sync", (e, message) => {
   const opts = {
     type: "info",
     buttons: ["OK"],
-    title: "osu!completionist",
+    title: APP_NAME,
     message: String(message),
   };
   if (win) dialog.showMessageBoxSync(win, opts);
@@ -373,11 +392,12 @@ app.whenReady().then(async () => {
   setupAutoUpdate();
   maybeImportDb();
   startServer();
+  migrateAutostart();
   createTray();
   const up = await waitForServer();
   if (!up) {
     dialog.showErrorBox(
-      "osu!completionist",
+      APP_NAME,
       `The tracker server did not start within 30 s (port ${PORT}).`
     );
     quitting = true;
