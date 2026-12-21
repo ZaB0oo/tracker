@@ -15,23 +15,6 @@ const actionLabels = (
   lbl: string
 ): Record<string, { start: string; done: (r: Record<string, unknown>) => string }> => ({
   start: { start: "Initial sync started…", done: () => "Initial sync running (tracked in the bar)" },
-  pause: { start: "Pausing the score import…", done: () => "Score import paused" },
-  resume: { start: "Resuming the score import…", done: () => "Score import resumed" },
-  "poll-now": {
-    start: "Polling recent scores…",
-    done: (r) => `Poll done: +${Number(r.newScores ?? 0)} new score(s)`,
-  },
-  "delta-now": {
-    start: "Looking for new maps… (may take a few minutes)",
-    done: (r) => `Delta done: +${Number(r.newMaps ?? 0)} map(s) added`,
-  },
-  "country-sweep": { start: `${lbl} sweep…`, done: () => `${lbl} sweep started (tracked in the bar)` },
-  "country-pause": { start: "Pausing sweep…", done: () => `${lbl} sweep paused` },
-  "global-sweep": {
-    start: "Global tops sweep…",
-    done: () => "Global tops sweep started (tracked in the bar)",
-  },
-  "global-pause": { start: "Pausing sweep…", done: () => "Global tops sweep paused" },
   "global-recheck-all": {
     start: "Re-queuing all global positions…",
     done: (r) => `${fmtNum(Number(r.requeued ?? 0))} maps re-queued (tracked in the bar)`,
@@ -349,20 +332,28 @@ export function SyncBar({
             Connect
           </button>
         )}
+        <button
+          className="avatar-btn gear-btn"
+          title="Settings: osu! account, rulesets, Discord, integrations, maintenance"
+          aria-label="Settings"
+          onClick={() => setAdvancedOpen(true)}
+        >
+          ⚙
+        </button>
         <div className="avatar-wrap">
           <button
             className="avatar-btn"
             title={
               connected
-                ? `Connected: ${auth?.profile?.username ?? "osu! account"} · actions & settings`
-                : "osu! account not connected · actions & settings"
+                ? `Connected: ${auth?.profile?.username ?? "osu! account"} · actions`
+                : "osu! account not connected · actions"
             }
             onClick={() => setMenuOpen((o) => !o)}
           >
             {connected && auth?.profile ? (
               <img className="avatar-img" src={auth.profile.avatar_url} alt="" />
             ) : (
-              "⚙"
+              "☰"
             )}
           </button>
           {menuOpen && (
@@ -396,15 +387,6 @@ export function SyncBar({
               <button
                 onClick={() => {
                   setMenuOpen(false);
-                  setAdvancedOpen(true);
-                }}
-                title="Sync intervals, osu! account, Discord, integrations, maintenance"
-              >
-                Settings
-              </button>
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
                   setOverlayOpen(true);
                 }}
                 title="Overlay for OBS: pick the content and grab the browser source URL."
@@ -421,83 +403,6 @@ export function SyncBar({
                 Share card (PNG)
               </button>
 
-              <details className="menu-group" open>
-              <summary className="menu-section">Synchronization</summary>
-              {s.backfill.running && (
-                <button onClick={() => act("pause")} title="Pause every mode">
-                  Pause all score imports
-                </button>
-              )}
-              {((s.backfillPausedModes?.length ?? 0) > 0 || !s.backfill.running) && (
-                <button
-                  onClick={() => act("resume")}
-                  title="Resume every mode and clear the pauses"
-                >
-                  Resume all score imports
-                </button>
-              )}
-              <button onClick={() => act("poll-now")} title="Fetch your recent scores (24h)">
-                Poll new scores
-              </button>
-              <button
-                onClick={() => act("delta-now")}
-                title="Catch up on newly ranked/loved maps"
-              >
-                Catch up on new maps
-              </button>
-              {s.sweeps.country ? (
-                <button onClick={() => act("country-pause")} disabled={!connected}>
-                  Pause {lbl} sweep
-                  {` (${fmtNum(s.sweeps.countryChecked)}/${fmtNum(
-                    s.sweeps.countryChecked + s.sweeps.countryPending
-                  )})`}
-                </button>
-              ) : (
-                <button
-                  onClick={() => act("country-sweep")}
-                  disabled={!connected}
-                  title={
-                    connected
-                      ? "Start/resume checking country leaderboards (resumable)"
-                      : "Country leaderboards need a connected osu! account with supporter: use “Connect my osu! account” above"
-                  }
-                >
-                  Start/resume {lbl} sweep
-                  {!connected && " (account not connected)"}
-                  {connected && s.sweeps.countryPending === 0 && " (all checked)"}
-                </button>
-              )}
-              {s.sweeps.globalTracking || s.sweeps.global ? (
-                // Tracking stays on once the sweep is over: new bests are still
-                // checked on the spot and held top 100s are re-checked. Saying
-                // "pause the sweep" then reads as if it were still running.
-                <button
-                  onClick={() => act("global-pause")}
-                  title={
-                    s.sweeps.global || s.sweeps.globalPending > 0
-                      ? "Stop the sweep. What is already checked is kept."
-                      : "Every played map is checked. Stopping also drops the check on each new best and the periodic re-check of your top 100s."
-                  }
-                >
-                  {s.sweeps.global || s.sweeps.globalPending > 0
-                    ? `Pause global tops sweep (${fmtNum(s.sweeps.globalChecked)}/${fmtNum(
-                        s.sweeps.globalChecked + s.sweeps.globalPending
-                      )})`
-                    : `Stop tracking global tops (${fmtNum(s.sweeps.globalChecked)} maps checked)`}
-                </button>
-              ) : (
-                <button
-                  onClick={() => act("global-sweep")}
-                  title="Track your global top 100 positions. Slow, resumable."
-                >
-                  Start/resume global tops sweep
-                  {s.sweeps.globalPending === 0 &&
-                    s.sweeps.globalChecked > 0 &&
-                    " (all checked)"}
-                </button>
-              )}
-
-              </details>
               {connected && (
                 <button
                   onClick={async () => {

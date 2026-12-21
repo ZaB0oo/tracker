@@ -6,6 +6,7 @@ import { limiter } from "../osu/http.js";
 import { getStoredCountryCode } from "../osu/profile.js";
 import { bestFeed, type BestFeedEntry } from "./bestFeed.js";
 import { currentEnumMode } from "./catalog.js";
+import { isCountryPaused } from "./checks/country.js";
 import {
   backfillPass,
   type DaemonStatus,
@@ -49,6 +50,7 @@ export function getDaemonStatus(): DaemonStatus & {
   backfillPassRuleset: number | null;
   sweeps: {
     country: boolean;
+    countryPaused: boolean;
     countryChecked: number;
     countryPending: number;
     global: boolean;
@@ -139,6 +141,7 @@ export function getDaemonStatus(): DaemonStatus & {
     bests: bestFeed,
     sweeps: {
       country: running.country,
+      countryPaused: isCountryPaused(),
       global: running.global,
       globalTracking: isGlobalTrackingEnabled(),
       globalChecked: globalProg.checked,

@@ -3,8 +3,9 @@
  * activity feed, the error list and the "is X running" flags. Every background
  * task writes here; nothing here knows about the tasks.
  */
+import { config } from "../config.js";
 import { getDb, getState } from "../db/db.js";
-import { getCurrentRpm, limiter } from "../osu/http.js";
+import { limiter } from "../osu/http.js";
 
 type Phase =
   | "idle"
@@ -155,7 +156,7 @@ limiter.onBackoff = (ms, reason) => {
   // explicit long Retry-After the pace is untouched and "slowing to..."
   // was just noise on top of the honest wait
   const slow =
-    limiter.effectiveRpm < getCurrentRpm()
+    limiter.effectiveRpm < config.apiRpm
       ? `, slowing to ~${limiter.effectiveRpm} req/min until it clears`
       : "";
   status.message = `osu! API throttled (${short}): waiting ${wait}${slow}`;

@@ -645,6 +645,7 @@ h1 { font-size: 21px; margin: 0; }
   display: flex; align-items: center; justify-content: center;
   border-color: var(--green); overflow: hidden;
 }
+.gear-btn { border-color: var(--border); font-size: 17px; }
 .avatar-img {
   width: 28px; height: 28px; max-width: 28px; max-height: 28px;
   object-fit: cover; border-radius: 50%; display: block;
@@ -708,24 +709,6 @@ h1 { font-size: 21px; margin: 0; }
   display: flex; align-items: center; gap: 6px; padding: 4px 8px;
   font-size: 12px; color: var(--fg-dim); white-space: nowrap;
 }
-.menu-section {
-  padding: 6px 8px 2px; font-size: 10px; text-transform: uppercase;
-  letter-spacing: 0.08em; color: var(--fg-dim); font-weight: 700;
-  border-top: 1px solid var(--border); margin-top: 4px;
-}
-/* Collapsible menu groups (native <details>) */
-.menu-group { display: flex; flex-direction: column; }
-.menu-group > summary {
-  cursor: pointer; user-select: none; list-style: none;
-  display: flex; align-items: center; gap: 6px;
-}
-.menu-group > summary::-webkit-details-marker { display: none; }
-.menu-group > summary::before {
-  content: "▸"; font-size: 9px; color: var(--fg-dim);
-  transition: transform 0.12s ease; display: inline-block;
-}
-.menu-group[open] > summary::before { transform: rotate(90deg); }
-.menu-group > summary:hover { color: var(--fg); }
 .fr-event-score { width: 100px; text-align: right; flex-shrink: 0; }
 .fr-event-acc { width: 64px; text-align: right; color: var(--fg-dim); flex-shrink: 0; }
 .history-panel { min-width: 0; }
@@ -826,112 +809,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .mm-stat { background: var(--bg3); border-radius: 6px; padding: 3px 8px; font-size: 12px; }
 .mm-row { cursor: pointer; }
 .mm-row:hover td { background: rgba(255, 255, 255, 0.04); }
-
-/* One score, unfolded (opens from any score row; stacks over the modal). */
-.score-card-overlay { z-index: 32; }
-.score-card {
-  position: fixed; z-index: 33; top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  width: min(480px, 92vw); max-height: 90vh; overflow-y: auto;
-  background-color: var(--bg2); background-size: cover;
-  background-position: center;
-  border: 1px solid var(--border); border-radius: 16px;
-  scrollbar-width: thin;
-}
-/* a light veil only: the cover stays visible, the boxes carry readability */
-.sc-inner {
-  position: relative;
-  background: linear-gradient(
-    180deg, rgba(23, 19, 31, 0.52), rgba(23, 19, 31, 0.64) 55%, rgba(23, 19, 31, 0.8)
-  );
-  padding: 16px 18px 13px; display: flex; flex-direction: column; gap: 9px;
-}
-.sc-inner .mm-close { position: absolute; top: 10px; right: 10px; }
-.sc-map { display: flex; flex-direction: column; gap: 0; text-align: center; padding: 0 30px; }
-.sc-map b { font-size: 19px; font-weight: 800; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7); }
-.sc-map span {
-  color: #eae3f4; opacity: 0.9; font-size: 12.5px; font-weight: 600;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
-}
-/* the game's accuracy ring, grade in the middle */
-.sc-ring { display: flex; justify-content: center; margin: -4px 0 -8px; }
-.sc-diff {
-  display: flex; flex-direction: column; gap: 0; text-align: center;
-}
-.sc-diff b { font-size: 13.5px; font-weight: 800; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
-.sc-diff span {
-  color: #d9d0e8; opacity: 0.85; font-size: 11px; font-weight: 600;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
-}
-/* boxed stat tiles, like the in-game score card: every row fills the card's
- * width with equal boxes, so the rows read as one aligned grid */
-.sc-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
-.sc-tile {
-  /* min-content: a tile can never be narrower than its label pill, a long
-     label (SPINNER BONUS) wraps the row instead of overflowing its box */
-  flex: 1 1 64px; min-width: min-content;
-  background: rgba(15, 12, 20, 0.82);
-  border-radius: 12px;
-  padding: 7px 6px 6px;
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  text-align: center;
-}
-/* plain small-caps label (accuracy / max combo / pp row) */
-.sc-lab {
-  color: #cfc6de; text-transform: uppercase; font-size: 9.5px;
-  letter-spacing: 0.08em; font-weight: 800; white-space: nowrap;
-}
-/* judgement label: a coloured pill with dark text, like the game */
-.sc-pill {
-  text-transform: uppercase; font-size: 8px; font-weight: 900;
-  letter-spacing: 0.03em; color: #241b31; background: #cfc6de;
-  border-radius: 999px; padding: 2px 7px; white-space: nowrap;
-  max-width: 100%;
-}
-.sc-tile b {
-  font-size: 21px; font-weight: 800; line-height: 1.1;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.sc-tile i { color: #9d94b3; font-style: normal; font-weight: 600; font-size: 11px; }
-.sc-score {
-  font-size: 42px; font-weight: 700; line-height: 1.05; text-align: center;
-  letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
-}
-.sc-sub {
-  color: #e0d8ee; opacity: 0.85; font-size: 12.5px; font-weight: 600;
-  text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
-}
-.sc-chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; }
-.sc-chips .mm-stat { font-weight: 700; border-radius: 999px; }
-.sc-star { background: var(--accent); border-color: var(--accent); color: #fff; }
-/* results-screen columns: the coloured judgement label above its count */
-.sc-cols {
-  display: flex; flex-wrap: wrap; justify-content: center;
-  column-gap: 26px; row-gap: 10px; padding: 4px 0;
-}
-.sc-cols-sub { border-top: 1px solid var(--border); padding-top: 10px; }
-.sc-col { display: flex; flex-direction: column; gap: 1px; text-align: center; }
-.sc-col span {
-  color: var(--fg-dim); text-transform: uppercase; font-size: 10px;
-  letter-spacing: 0.06em; font-weight: 700;
-}
-.sc-col b { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.sc-col i { color: var(--fg-dim); font-style: normal; font-weight: 400; font-size: 12px; }
-/* official lazer judgement colours (OsuColour.ForHitResult), pill grounds
- * on the score card, text colours in the map modal columns */
-.sc-blue-light .sc-pill { background: #99eeff; }
-.sc-blue .sc-pill { background: #66ccff; }
-.sc-green-light .sc-pill { background: #b3d944; }
-.sc-green .sc-pill { background: #88b300; }
-.sc-yellow .sc-pill { background: #ffcc22; }
-.sc-red .sc-pill { background: #ed1121; color: #fff; }
-.sc-foot {
-  color: #d9d0e8; opacity: 0.85; font-size: 11.5px; font-weight: 600;
-  text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
-}
-.sc-foot a { color: inherit; }
-.sc-foot a:hover { color: var(--accent); }
 
 /* Dashboard sub-tabs: same full-width underline idiom as the header tabs.
    flex-shrink 0: overflow:hidden zeroes the automatic minimum size, and the

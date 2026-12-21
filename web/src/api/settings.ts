@@ -33,12 +33,6 @@ export async function fetchDiscordSample(
 }
 
 export interface Settings {
-  apiRpm: number;
-  /** highest rate the server accepts (60, the documented osu! limit) */
-  apiRpmMax: number;
-  pollIntervalSeconds: number;
-  countryRecheckHours: number;
-  globalRecheckHours: number;
   display: DisplayPrefs;
   discord: {
     webhookSet: boolean;
@@ -104,10 +98,6 @@ export async function fetchSettings(): Promise<Settings> {
 }
 
 export async function postSettings(payload: {
-  apiRpm?: number;
-  pollIntervalSeconds?: number;
-  countryRecheckHours?: number;
-  globalRecheckHours?: number;
   display?: Partial<DisplayPrefs>;
   discord?: {
     webhookUrl?: string;
@@ -141,7 +131,7 @@ export async function postSettings(payload: {
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    // surface the server's explanation ("invalid apiRpm (1..60...)"), not
+    // surface the server's explanation ("invalid userId"), not
     // just the status code
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(json.error ?? `settings: HTTP ${res.status}`);

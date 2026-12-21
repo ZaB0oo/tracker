@@ -43,9 +43,6 @@ export async function fetchSyncStatus(): Promise<SyncStatus> {
 export async function postSync(
   action:
     | "start"
-    | "pause"
-    | "resume"
-    | "poll-now"
     | "delta-now"
     | "country-sweep"
     | "country-pause"

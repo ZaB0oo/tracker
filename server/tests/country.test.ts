@@ -18,8 +18,10 @@ vi.mock("node:sqlite", async () => {
 
 const { closeDb, getDb } = await import("../db/db.js");
 const { migrate } = await import("../db/migrations.js");
-const { applyCountryCheck } = await import("../sync/checks/country.js");
-const { BELT_MAX, beltHits } = await import("../sync/checks/shared.js");
+const { applyCountryCheck, isCountryPaused, pauseCountrySweep, requeueCountryChecks, runCountrySweep } =
+  await import("../sync/checks/country.js");
+const { BELT_MAX, beltHits, recheckHours } = await import("../sync/checks/shared.js");
+const { running } = await import("../sync/status.js");
 
 const OLD = "2023-04-04T17:30:57Z";
 const score = (userId: number, endedAt = OLD) =>
@@ -96,4 +98,29 @@ it("queues the doubtful losses for a re-check, once", () => {
   fromOldVersion();
   upgrade();
   expect(state().checked).toBeNull();
+});
+
+it("stretches the re-check delay with the number held, between 3 and 30 days", () => {
+  expect(recheckHours(0, 150)).toBe(72);
+  expect(recheckHours(25_000, 150)).toBe(167);
+  expect(recheckHours(1_000_000, 150)).toBe(720);
+});
+
+it("requeues a held #1 once its check is older than the delay", () => {
+  const checkedDaysAgo = (d: number) =>
+    getDb().prepare("UPDATE beatmap_user SET country_checked_at = datetime('now', ?)").run(`-${d} days`);
+  checkedDaysAgo(2);
+  requeueCountryChecks();
+  expect(state().checked).not.toBeNull();
+  checkedDaysAgo(4);
+  requeueCountryChecks();
+  expect(state().checked).toBeNull();
+});
+
+it("lifts the pause even while the paused sweep is still winding down", async () => {
+  pauseCountrySweep();
+  running.country = true;
+  await runCountrySweep(true);
+  running.country = false;
+  expect(isCountryPaused()).toBe(false);
 });

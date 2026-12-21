@@ -10,7 +10,6 @@ import {
   repairBestPointers,
   repairZeroComboFc,
 } from "./logic/repo.js";
-import { getCurrentRpm } from "./osu/http.js";
 import { startPpBackfill } from "./osu/ppFill.js";
 import { startSrBackfill } from "./osu/srFill.js";
 import { startPolling } from "./sync/poll.js";
@@ -51,7 +50,7 @@ const server = app.listen(config.port, HOST, () => {
   console.log(`[server] http://localhost:${config.port}`);
   if (config.hasCredentials) {
     console.log(
-      `[server] user osu!: ${config.osuUserId}, rate limit: ${getCurrentRpm()} req/min`
+      `[server] user osu!: ${config.osuUserId}, rate limit: ${config.apiRpm} req/min`
     );
     console.log(
       `[sync] polling every ${config.pollIntervalSeconds}s. ` +

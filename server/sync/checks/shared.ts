@@ -41,15 +41,36 @@ export async function lbSweepGate(): Promise<void> {
 }
 
 /**
- * Default age (hours) before a held country #1 / held global top-100 is
- * re-checked: 7 days. The re-checks are ~90 % of the app's API traffic (one
- * leaderboard request per held map per cycle, tens of thousands of maps for
- * a completionist), and osu! counts the TOTAL number of requests, not the
- * rate. At 48 h that was ~25k requests a day per install. Own new bests are
- * still checked immediately; only snipes by others wait up to the delay.
- * Configurable per install in the settings.
+ * Age (hours) before a held country #1 / held global top-100 is re-checked:
+ * the time it takes to go through all of them at `perHour`, between 3 and 30
+ * days. The re-checks are ~90 % of the app's API traffic (one leaderboard
+ * request per held map per cycle, tens of thousands of maps for a
+ * completionist), and osu! counts the TOTAL number of requests, not the rate:
+ * the daily total is what must stay bounded, so this is not a user setting.
+ * Own new bests are still checked immediately; only snipes by others wait up
+ * to the delay.
  */
-export const DEFAULT_RECHECK_HOURS = 7 * 24;
+export function recheckHours(held: number, perHour: number): number {
+  return Math.min(30 * 24, Math.max(3 * 24, Math.ceil(held / perHour)));
+}
+
+/** REQUEUE rule shared by both sides: held states older than recheckHours(). */
+export function requeueStaleHeld(
+  column: "country_checked_at" | "global_checked_at",
+  heldSql: string,
+  perHour: number
+): void {
+  const held = `ruleset IN (${sqlIn(getStartedRulesets())}) AND ${heldSql}`;
+  const { n } = getDb()
+    .prepare(`SELECT COUNT(*) n FROM beatmap_user WHERE ${held}`)
+    .get() as { n: number };
+  getDb()
+    .prepare(
+      `UPDATE beatmap_user SET ${column} = NULL
+       WHERE ${held} AND ${column} < datetime('now', '-' || ? || ' hours')`
+    )
+    .run(recheckHours(n, perHour));
+}
 
 // Belt counter shared by both check functions: a leaderboard answer without me
 // on a held state requeues the map, until the BELT_MAX-th consecutive such

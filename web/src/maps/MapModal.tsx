@@ -8,7 +8,6 @@ import { useEscape } from "../lib/useEscape";
 import { FC_LABELS, type MapDetail, STATUS_LABELS } from "../types";
 import { GradeBadge } from "../ui/GradeBadge";
 import { MedalIcon } from "../ui/Icons";
-import { ScoreCard } from "./ScoreCard";
 
 const mmss = (s: number | null) =>
   s == null ? "-" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -68,7 +67,6 @@ export function MapModal({
   // all describe the BEST score, so the table has to open on it rather than
   // on the most recent play.
   const [sort, setSort] = useState({ id: "classic", desc: true });
-  const [openScore, setOpenScore] = useState<ScoreRow | null>(null);
   const bestId = data?.user?.best_lazer_score_id ?? null;
   const sortedScores = useMemo(() => {
     const col = SCORE_COLS.find((c) => c.id === sort.id) ?? SCORE_COLS[0];
@@ -203,10 +201,10 @@ export function MapModal({
                       className={`mm-row${s.id === bestId ? " mm-best" : ""}`}
                       title={
                         s.id === bestId
-                          ? "The score that counts on the leaderboard: click for details"
-                          : "Click for details"
+                          ? "The score that counts on the leaderboard: double-click to open it on osu!"
+                          : "Double-click to open it on osu!"
                       }
-                      onClick={() => setOpenScore(s)}
+                      onDoubleClick={() => window.open(`https://osu.ppy.sh/scores/${s.id}`, "_blank")}
                     >
                       <td>{fmtDateTime(s.ended_at)}</td>
                       <td>
@@ -239,16 +237,6 @@ export function MapModal({
                   ))}
                 </tbody>
               </table>
-            )}
-
-            {openScore && (
-              <ScoreCard
-                score={openScore}
-                map={data.map}
-                ruleset={ruleset}
-                isBest={openScore.id === bestId}
-                onClose={() => setOpenScore(null)}
-              />
             )}
 
             {data.countryEvents.length > 0 && (

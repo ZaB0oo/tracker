@@ -7,7 +7,7 @@ function required(name: string): string {
   const v = process.env[name];
   if (!v) {
     throw new Error(
-      `osu! API credentials are not set (${name}). Open Settings (menu) and fill in the osu! OAuth section: Client ID, secret and user id. (Source installs can also use a .env file.)`
+      `osu! API credentials are not set (${name}). Open Settings and fill in the osu! OAuth section: Client ID, secret and user id. (Source installs can also use a .env file.)`
     );
   }
   return v;
@@ -54,11 +54,12 @@ export const config = {
   // file exists), the UI offers direct import of collections into osu!lazer.
   lazerImporterPath: process.env.LAZER_IMPORTER_PATH ?? null,
   dbPath: path.resolve(process.env.DB_PATH ?? "./data/tracker.db"),
-  // Default 50 (max 60, the documented osu! limit): the margin leaves room
+  // Not user settings, on purpose: osu! counts the total number of requests.
+  // 50 req/min (max 60, the documented osu! limit): the margin leaves room
   // for the game/website's own traffic on the same IP, running flat out at
   // 60 for long stretches trips Cloudflare's site-wide rate limit (1015).
   apiRpm: 50,
-  pollIntervalSeconds: Number(process.env.POLL_INTERVAL_SECONDS ?? 120),
+  pollIntervalSeconds: 60,
   userAgent:
     "full-clear (single-user; https://github.com/ZaB0oo/tracker)",
   apiBase: "https://osu.ppy.sh/api/v2",

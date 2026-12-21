@@ -264,7 +264,8 @@ function migrateAutostart() {
 // ---------- tray ----------
 function refreshTrayMenu() {
   if (!tray) return;
-  const login = app.getLoginItemSettings();
+  // same args as the entry below, or it never matches
+  const login = app.getLoginItemSettings({ args: ["--hidden"] });
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: `Open ${APP_NAME}`, click: () => showWindow() },

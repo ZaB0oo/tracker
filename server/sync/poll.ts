@@ -48,32 +48,27 @@ const unimportableMapIds = new Set<number>();
 
 let pollRunning = false;
 
-/** null = a pass was already running (the manual button says so instead of
- * reporting a misleading "0 new scores"). */
-export async function pollRecentScores(): Promise<number | null> {
+async function pollRecentScores(): Promise<void> {
   // In-flight guard: a pass can outlive the poll interval (a brand-new set
   // means minutes of rate-limited backfill), and overlapping passes double
   // notifications, imports and checks.
-  if (pollRunning) return null;
+  if (pollRunning) return;
   pollRunning = true;
   try {
     // one pass per active ruleset, the recent endpoint is per mode
-    let total = 0;
-    for (const mode of getStartedRulesets())
-      total += await pollRecentScoresForMode(mode);
-    return total;
+    for (const mode of getStartedRulesets()) await pollRecentScoresForMode(mode);
   } finally {
     pollRunning = false;
   }
 }
 
-/** One poll of one mode. Returns the number of new scores stored. */
-async function pollRecentScoresForMode(mode: number): Promise<number> {
+/** One poll of one mode. */
+async function pollRecentScoresForMode(mode: number): Promise<void> {
   if (outOfScopeScoreIds.size > 10_000) outOfScopeScoreIds.clear();
   if (unimportableMapIds.size > 10_000) unimportableMapIds.clear();
 
   const byBeatmap = await fetchRecentByMap(mode);
-  if (byBeatmap.size === 0) return 0;
+  if (byBeatmap.size === 0) return;
 
   // Snapshot BEFORE any catalog import below: which scores are new, and each
   // map's played/best state. The full-set import of a brand-new map backfills
@@ -99,7 +94,6 @@ async function pollRecentScoresForMode(mode: number): Promise<number> {
   status.lastPollAt = new Date().toISOString();
   status.lastPollNewScores = newCount;
   setState("last_poll_at", status.lastPollAt);
-  return newCount;
 }
 
 /** The mode's recent plays (a 24 h window on the API side), grouped by map. */
@@ -440,11 +434,6 @@ function refreshProfileAfterPlays(mode: number): void {
   }
 }
 
-function getPollMs(): number {
-  const v = Number(getState("poll_interval_seconds"));
-  return (Number.isFinite(v) && v >= 10 ? v : config.pollIntervalSeconds) * 1000;
-}
-
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startPolling(): void {
@@ -488,13 +477,5 @@ export function startPolling(): void {
       void runCountrySweep().catch((e) => logError(e, "country sweep"));
   };
   tick();
-  pollTimer = setInterval(tick, getPollMs());
-}
-
-/** Re-applies the polling interval after a settings change. */
-export function applyPollInterval(): void {
-  if (!pollTimer) return;
-  clearInterval(pollTimer);
-  pollTimer = null;
-  startPolling();
+  pollTimer = setInterval(tick, config.pollIntervalSeconds * 1000);
 }

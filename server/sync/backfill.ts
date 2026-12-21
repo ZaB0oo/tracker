@@ -70,9 +70,8 @@ export async function backfillMapAllModes(
       await backfillMap(beatmapId, priority, errCtx, r);
 }
 
-let backfillWanted = false;
-
-async function runBackfill(): Promise<void> {
+/** Starts a pass without checking for a running one (the initial pipeline's entry). */
+export async function startBackfill(): Promise<void> {
   const db = getDb();
   status.backfill.running = true;
   status.message = "Score backfill in progress (resumable)...";
@@ -96,9 +95,8 @@ async function runBackfill(): Promise<void> {
           label: `score import (${shortModeName(r)} converts)`,
         });
 
-    let completed = false;
     const skippedPaused = new Set<string>();
-    outer: for (const pass of passes) {
+    nextPass: for (const pass of passes) {
       if (isBackfillModePaused(pass.ruleset)) {
         skippedPaused.add(shortModeName(pass.ruleset));
         continue; // paused mode: skip
@@ -114,13 +112,11 @@ async function runBackfill(): Promise<void> {
          LIMIT 200`
       );
       for (;;) {
-        if (!backfillWanted) break outer;
-        if (isBackfillModePaused(pass.ruleset)) continue outer; // paused mid-pass
+        if (isBackfillModePaused(pass.ruleset)) continue nextPass; // paused mid-pass
         const ids = (nextBatch.all() as { id: number }[]).map((r) => r.id);
         if (ids.length === 0) break; // pass done, next one
         for (const id of ids) {
-          if (!backfillWanted) break outer;
-          if (isBackfillModePaused(pass.ruleset)) continue outer;
+          if (isBackfillModePaused(pass.ruleset)) continue nextPass;
           const scores = await backfillMap(
             id,
             "low",
@@ -136,7 +132,6 @@ async function runBackfill(): Promise<void> {
         }
       }
     }
-    completed = backfillWanted; // reached the end of every pass without a pause
     // Paused modes were skipped: say it loudly, otherwise "the backfill does
     // nothing" with no clue why (the flag survives restarts on purpose)
     if (skippedPaused.size > 0)
@@ -148,32 +143,20 @@ async function runBackfill(): Promise<void> {
     // held the rate budget: country sweep first (needs the connected
     // account), then the global tops sweep. Initial sync therefore chains
     // catalog -> scores -> country -> global tops.
-    if (completed) {
-      status.backfill.running = false;
-      void (async () => {
-        if (isUserConnected()) await runCountrySweep();
-        if (isGlobalTrackingEnabled()) await runGlobalSweep();
-        await fillConvertAttrs();
-      })().catch((e) => logError(e, "post-backfill sweeps"));
-    }
+    status.backfill.running = false;
+    void (async () => {
+      if (isUserConnected()) await runCountrySweep();
+      if (isGlobalTrackingEnabled()) await runGlobalSweep();
+      await fillConvertAttrs();
+    })().catch((e) => logError(e, "post-backfill sweeps"));
   } finally {
     status.backfill.running = false;
   }
 }
 
-/** Starts a pass without checking for a running one (the initial pipeline's entry). */
-export async function startBackfill(): Promise<void> {
-  backfillWanted = true;
-  await runBackfill();
-}
-
 export async function resumeBackfill(): Promise<void> {
   if (status.backfill.running) return;
   await startBackfill();
-}
-
-export function pauseBackfill(): void {
-  backfillWanted = false;
 }
 
 /**

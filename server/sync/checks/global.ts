@@ -4,7 +4,7 @@
  * Pipeline described in shared.ts.
  */
 import { config } from "../../config.js";
-import { getDb, getState } from "../../db/db.js";
+import { getDb } from "../../db/db.js";
 import { getStartedRulesets, sqlIn } from "../../db/trackedRulesets.js";
 import { rulesetDef } from "../../logic/rulesets.js";
 import { bumpScoresVersion } from "../../logic/scoreSql.js";
@@ -16,9 +16,9 @@ import {
   BELT_MAX,
   beltHit,
   beltHits,
-  DEFAULT_RECHECK_HOURS,
   lbSweepGate,
   requeueChecksStampedNearScore,
+  requeueStaleHeld,
 } from "./shared.js";
 
 const GLOBAL_TIERS = [1, 8, 15, 25, 50, 100];
@@ -114,22 +114,13 @@ export function applyGlobalCheck(
   updateBestHonors(beatmapId, ruleset);
 }
 
-/** Delay (hours) before re-checking a held top-100 position. */
-export function getGlobalRecheckHours(): number {
-  const v = Number(getState("global_recheck_hours"));
-  return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
-}
+/** Re-checks of held top-100 positions per hour, sets the delay (see
+ * recheckHours). Half the country rate: losing one matters less. */
+const GLOBAL_RECHECKS_PER_HOUR = 75;
 
-/** REQUEUE step: held top-100 positions older than the configured delay, and checks made too soon after a score. */
+/** REQUEUE step: held top-100 positions older than the delay, and checks made too soon after a score. */
 export function requeueGlobalChecks(): void {
-  getDb()
-    .prepare(
-      `UPDATE beatmap_user SET global_checked_at = NULL
-       WHERE ruleset IN (${sqlIn(getStartedRulesets())})
-         AND global_rank IS NOT NULL AND global_rank <= 100
-         AND global_checked_at < datetime('now', '-' || ? || ' hours')`
-    )
-    .run(getGlobalRecheckHours());
+  requeueStaleHeld("global_checked_at", "global_rank <= 100", GLOBAL_RECHECKS_PER_HOUR);
   requeueChecksStampedNearScore("global_checked_at");
 }
 

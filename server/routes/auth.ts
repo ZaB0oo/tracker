@@ -38,8 +38,7 @@ authRouter.get("/auth/callback", async (req, res) => {
     void runCountrySweep();
     res.send(
       "<body style='background:#17131f;color:#e8e3f2;font-family:sans-serif'>" +
-        "<h2>osu! account connected ✔</h2><p>The country leaderboard sweep is " +
-        "starting. You can close this tab.</p></body>"
+        "<h2>osu! account connected ✔</h2><p>You can close this tab.</p></body>"
     );
   } catch (e) {
     res.status(500).send(`Login failed: ${String(e)}`);

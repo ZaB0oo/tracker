@@ -9,12 +9,8 @@ import { isLoopback } from "../guards.js";
 import { sampleBestPreview, sendTest, sendTestBest } from "../notify/testPosts.js";
 import { DEFAULT_TEMPLATE, getDiscordSettings, setDiscordSettings } from "../notify/webhooks.js";
 import { resetAuthTokens } from "../osu/auth.js";
-import { applyApiRpm, getCurrentRpm, MAX_RPM } from "../osu/http.js";
 import { logoutUser } from "../osu/profile.js";
 import { getDisplayPrefs, setDisplayPrefs } from "../prefs.js";
-import { getCountryRecheckHours } from "../sync/checks/country.js";
-import { getGlobalRecheckHours } from "../sync/checks/global.js";
-import { applyPollInterval } from "../sync/poll.js";
 
 export const settingsRouter = Router();
 
@@ -43,18 +39,8 @@ function safe<T>(get: () => T, fallback: T): T {
   }
 }
 
-function getPollSeconds(): number {
-  const v = Number(getState("poll_interval_seconds"));
-  return Number.isFinite(v) && v >= 10 ? v : config.pollIntervalSeconds;
-}
-
 settingsRouter.get("/settings", (_req, res) =>
   res.json({
-    apiRpm: getCurrentRpm(),
-    apiRpmMax: MAX_RPM,
-    pollIntervalSeconds: getPollSeconds(),
-    countryRecheckHours: getCountryRecheckHours(),
-    globalRecheckHours: getGlobalRecheckHours(),
     display: getDisplayPrefs(),
     discord: { ...getDiscordSettings(), templateDefault: DEFAULT_TEMPLATE },
     // safe accessors: on a first launch without .env the getters throw,
@@ -101,10 +87,6 @@ settingsRouter.post(
 
 settingsRouter.post("/settings", (req, res) => {
   const body = req.body as {
-    apiRpm?: unknown;
-    pollIntervalSeconds?: unknown;
-    countryRecheckHours?: unknown;
-    globalRecheckHours?: unknown;
     display?: { wither?: unknown; estPerf?: unknown };
     discord?: {
       webhookUrl?: unknown;
@@ -216,41 +198,6 @@ settingsRouter.post("/settings", (req, res) => {
         body.display.estPerf == null ? undefined : Boolean(body.display.estPerf),
     });
   }
-  if (body.countryRecheckHours != null) {
-    const h = Number(body.countryRecheckHours);
-    if (!Number.isFinite(h) || h < 1 || h > 720)
-      return res
-        .status(400)
-        .json({ ok: false, error: "invalid countryRecheckHours (1..720)" });
-    setState("country_recheck_hours", String(Math.round(h)));
-  }
-  if (body.globalRecheckHours != null) {
-    const h = Number(body.globalRecheckHours);
-    if (!Number.isFinite(h) || h < 1 || h > 720)
-      return res
-        .status(400)
-        .json({ ok: false, error: "invalid globalRecheckHours (1..720)" });
-    setState("global_recheck_hours", String(Math.round(h)));
-  }
-  if (body.apiRpm != null) {
-    const r = Number(body.apiRpm);
-    if (!Number.isFinite(r) || r < 1 || r > MAX_RPM)
-      return res.status(400).json({
-        ok: false,
-        error: `invalid apiRpm (1..${MAX_RPM}, documented osu! limit)`,
-      });
-    setState("api_rpm", String(Math.round(r)));
-    applyApiRpm(Math.round(r));
-  }
-  if (body.pollIntervalSeconds != null) {
-    const p = Number(body.pollIntervalSeconds);
-    if (!Number.isFinite(p) || p < 10 || p > 3600)
-      return res
-        .status(400)
-        .json({ ok: false, error: "invalid pollIntervalSeconds (10..3600)" });
-    setState("poll_interval_seconds", String(Math.round(p)));
-    applyPollInterval();
-  }
   // OAuth settings (osu! client + user id), persisted and applied on the fly.
   let oauthChanged = false;
   if (body.clientId != null && String(body.clientId).trim() !== "") {
@@ -278,11 +225,7 @@ settingsRouter.post("/settings", (req, res) => {
     resetAuthTokens();
     logoutUser();
   }
-  res.json({
-    ok: true,
-    apiRpm: getCurrentRpm(),
-    pollIntervalSeconds: getPollSeconds(),
-  });
+  res.json({ ok: true });
 });
 
 // Sends a test embed to the configured Discord webhook.

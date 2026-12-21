@@ -240,6 +240,7 @@ export interface SyncStatus {
   }[];
   sweeps: {
     country: boolean;
+    countryPaused: boolean;
     countryChecked: number;
     countryPending: number;
     global: boolean;

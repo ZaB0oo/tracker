@@ -59,7 +59,7 @@ converts you played.
 - **Heatmap and streaks**: a clears-per-day calendar with your current and record streaks. Click a day to see what you gained (clears, FCs, ranked score, grade changes) and the maps you played.
 - **Time machine**: a slider that replays your account on any past day (clears, FCs, ranked score, country #1s), instantly and per mode.
 - **Stream overlay**: browser source for OBS with live session gains.
-- **Polite syncing**: 60 req/min max against the osu! API (50 by default), resumable score import, daily catch-up of newly ranked/loved maps, held leaderboard positions re-checked weekly.
+- **Polite syncing**: 50 req/min at most against the osu! API (its limit is 60), resumable score import, daily catch-up of newly ranked/loved maps, held leaderboard positions re-checked every 3 to 30 days depending on how many you hold.
 
 ## Installation
 
@@ -95,7 +95,7 @@ In the UI, click **"Start initial sync"** (or `curl -X POST http://localhost:372
 2. **Map details**: `GET /beatmaps?ids[]=` by batches of 50 for max_combo (the FC reference and the combo filter), object counts (the classic score formula needs them) and the `.osu` MD5 checksum (used by the collection export). ~1 h for the whole game. It runs after the catalog is complete, so the map count on screen is already the final one while it works.
 3. **Score import**: `GET /beatmaps/{id}/scores/users/{id}/all` for every diff. Resumable at any time: pause and resume in the UI, or just kill the process, only the unchecked maps are redone. Maps with no score are marked "never played".
 
-While all this runs, **polling** is already active: every 2 min (configurable), your scores from the last 24 h are fetched at top priority.
+While all this runs, **polling** is already active: every minute, your scores from the last 24 h are fetched at top priority.
 
 ## New ranked/loved maps
 
@@ -111,18 +111,18 @@ Connect your osu! account from the sync bar (**supporter required**, country lea
 
 - sweeps the country leaderboard of every played map (1 request/map, resumable).
 - re-checks each new score immediately after you set it.
-- re-checks held #1s periodically (default every 7 days, "Re-check #1 country (h)" in settings) to detect snipes, and logs gained/lost events with the sniper's name.
+- re-checks held #1s every 3 to 30 days (the more you hold, the longer the delay) to detect snipes, and logs gained/lost events with the sniper's name.
 - marks each lost #1 you later took back as resniped in the history, where a chip filters the losses taken back or the ones still open.
 
 The country is whatever your osu! profile says.
 
 ## Global tops tracking
 
-Start it from the sync menu, where one button toggles start and pause. The app then:
+Off by default: turn on "Track global tops" in Settings. The app then:
 
 - sweeps every played map for your exact global leaderboard position (1 request/map, resumable, low priority, deferred while the score import runs; works without a connected account).
 - checks the position of **every new best immediately**.
-- re-checks held top-100 positions periodically (default every 7 days, "Re-check global tops (h)" in settings) to catch overtakes.
+- re-checks held top-100 positions every 3 to 30 days (the more you hold, the longer the delay) to catch overtakes.
 
 Positions are exact whatever their value (#4523 included); only the periodic re-checks are limited to held top-100s. To refresh everything else on demand, use "Re-check all global tops" in the Maintenance menu (re-queues every played map, resumable). Counters (top 1/8/15/25/50/100) appear on the dashboard once the sweep has run.
 
@@ -132,9 +132,9 @@ Add up to five channel **webhook URLs** in Settings, each with its own switches 
 
 ## Rate limiting (osu!api terms of use)
 
-One global queue, 60 req/min at most (50 by default), evenly spaced. Polling comes before the score import, and 429 or 5xx answers back off exponentially (honoring `Retry-After`).
+One global queue, 50 req/min at most (the osu! limit is 60), evenly spaced. Polling comes before the score import, and 429 or 5xx answers back off exponentially (honoring `Retry-After`).
 
-osu! counts the total number of requests, not just the rate, so the app keeps that total down: leaderboard sweeps are spaced further apart, and held positions are re-checked every 7 days by default instead of every couple of days. Lowering those delays in the settings multiplies the traffic.
+osu! counts the total number of requests, not just the rate, so the app keeps that total down: leaderboard sweeps are spaced further apart, and the delay before a held position is re-checked grows with the number you hold (3 to 30 days).
 
 The score import runs on that same budget: roughly 150k maps at one request each, so about two days per mode. There is no shortcut. The API only gives your score on one beatmap at a time (`beatmaps/{id}/scores/users/{user}`), `users/{id}/scores/{type}` returns top-N lists, and the global `scores` feed cannot be filtered by user or beatmap and refuses old cursors. Scraping is not an option.
 
@@ -249,10 +249,10 @@ npm test    # rate limiter, FC logic, mods, metrics, search, SQL/JS twins
 ## Known limits
 
 - Legacy (ScoreV1) max score is not computed: it depends on map geometry, which would mean parsing `.osu` files.
-- Polling only sees the **last 24 hours** (limit of the `recent` endpoint) and ignores fails. If the app was off longer while you played, use "Poll now", and a full score re-import if needed.
+- Polling only sees the **last 24 hours** (limit of the `recent` endpoint) and ignores fails. If the app was off longer while you played, run "Re-import all scores" in Settings > Maintenance.
 - Country leaderboards require **osu!supporter**; without a connected account, country #1 features stay dormant.
-- osu! has no push for new scores: they are found by polling. Your own new bests are checked right away, but a snipe by another player only shows at the next re-check of that map, up to 7 days later with the default delays.
-- The initial global tops sweep spends one request per played map on the shared 60 req/min budget, so it takes about a day on a full account; positions outside the held top-100s only refresh when you set a new best on the map or via "Re-check all global tops" in the Maintenance menu.
+- osu! has no push for new scores: they are found by polling. Your own new bests are checked right away, but a snipe by another player only shows at the next re-check of that map, 3 to 30 days later depending on how many you hold.
+- The initial global tops sweep spends one request per played map on the shared 50 req/min budget, so it takes about a day on a full account; positions outside the held top-100s only refresh when you set a new best on the map or via "Re-check all global tops" in the Maintenance menu.
 - In standard, the rating computed for your mods can sit slightly under the one the site shows: the difficulty calculator this uses has not caught up with the last star rating update yet. taiko, catch and mania match it. Only the displayed rating is concerned.
 - Star ratings for the rate-changing ramps (Wind Up, Wind Down, Adaptive Speed) stay the map's own: the rate moves during the play, and the difficulty calculator works on a fixed one. lazer shows them the same way.
 - `node:sqlite` prints an `ExperimentalWarning` at startup: harmless.

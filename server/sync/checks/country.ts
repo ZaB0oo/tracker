@@ -18,9 +18,9 @@ import {
   BELT_MAX,
   beltHit,
   beltHits,
-  DEFAULT_RECHECK_HOURS,
   lbSweepGate,
   requeueChecksStampedNearScore,
+  requeueStaleHeld,
 } from "./shared.js";
 
 /**
@@ -141,21 +141,12 @@ function findFalseLoss(beatmapId: number, scores: SoloScore[], ruleset: number):
     : null;
 }
 
-/** Delay (hours) before re-checking a held country #1, configurable in the UI. */
-export function getCountryRecheckHours(): number {
-  const v = Number(getState("country_recheck_hours"));
-  return Number.isFinite(v) && v >= 1 ? Math.round(v) : DEFAULT_RECHECK_HOURS;
-}
+/** Re-checks of held #1s per hour, sets the delay (see recheckHours). */
+const COUNTRY_RECHECKS_PER_HOUR = 150;
 
-/** REQUEUE step: held #1s older than the configured delay, and checks made too soon after a score. */
+/** REQUEUE step: held #1s older than the delay, and checks made too soon after a score. */
 export function requeueCountryChecks(): void {
-  getDb()
-    .prepare(
-      `UPDATE beatmap_user SET country_checked_at = NULL
-       WHERE ruleset IN (${sqlIn(getStartedRulesets())}) AND country_first = 1
-         AND country_checked_at < datetime('now', '-' || ? || ' hours')`
-    )
-    .run(getCountryRecheckHours());
+  requeueStaleHeld("country_checked_at", "country_first = 1", COUNTRY_RECHECKS_PER_HOUR);
   requeueChecksStampedNearScore("country_checked_at");
 }
 
@@ -213,7 +204,7 @@ let countryWanted = false;
 // Manual pause is sticky AND persistent (sync_state): automatic starts (poll
 // auto-resume, 6 h tick, auth callback…) respect it across restarts; only a
 // manual start (force) lifts it.
-function isCountryPaused(): boolean {
+export function isCountryPaused(): boolean {
   return getState("country_sweep_paused") === "1";
 }
 
@@ -223,9 +214,9 @@ function isCountryPaused(): boolean {
  * Resumable, low priority, requires a connected account (+supporter).
  */
 export async function runCountrySweep(force = false): Promise<void> {
-  if (running.country) return;
-  if (isCountryPaused() && !force) return;
+  // lifted first: a sweep still winding down from the pause must not keep it
   if (force) setState("country_sweep_paused", "0");
+  if (running.country || isCountryPaused()) return;
   // The full sweep and the backfill both consume the same 60 req/min budget:
   // interleaving them doubles the duration of BOTH. Automatic starts (periodic
   // tick, auth callback) are deferred while the backfill runs, the sweep is

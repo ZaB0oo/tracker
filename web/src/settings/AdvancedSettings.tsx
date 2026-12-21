@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { fetchAuthStatus } from "../api/account";
 import {
   fetchSettings,
   postDiscordTest,
@@ -7,8 +8,9 @@ import {
   postImportDb,
   postSettings,
 } from "../api/settings";
-import { postImportAny, postSync, postVerifyDump } from "../api/sync";
+import { fetchSyncStatus, postImportAny, postSync, postVerifyDump } from "../api/sync";
 import { firstPlaceLabel, useCountryCode } from "../lib/country";
+import { fmtNum } from "../lib/format";
 import { RULESET_NAMES } from "../lib/rulesets";
 import { useEscape } from "../lib/useEscape";
 import { appConfirm } from "../ui/dialogs";
@@ -46,8 +48,16 @@ function Field({
   );
 }
 
+/** Where a background leaderboard check stands, next to its switch. */
+const checkProgress = (checked: number, pending: number) =>
+  pending > 0
+    ? `${fmtNum(checked)}/${fmtNum(checked + pending)} checked`
+    : checked > 0
+      ? "all checked"
+      : "";
+
 /**
- * Settings modal: sync intervals, osu! OAuth credentials, Discord
+ * Settings modal: osu! OAuth credentials, rulesets, Discord
  * notifications and display options, one Save button for everything.
  */
 export function AdvancedSettings({
@@ -64,14 +74,11 @@ export function AdvancedSettings({
   const modeName = RULESET_NAMES[ruleset] ?? "standard";
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["settings"], queryFn: fetchSettings });
-  const country = useCountryCode();
-  const lbl = firstPlaceLabel(country);
+  const { data: sync } = useQuery({ queryKey: ["sync"], queryFn: fetchSyncStatus });
+  const { data: auth } = useQuery({ queryKey: ["auth"], queryFn: () => fetchAuthStatus() });
+  const lbl = firstPlaceLabel(useCountryCode()); // "#1 FR", "#1 US"… or "Country #1"
 
   // null = untouched (keep current value)
-  const [rpm, setRpm] = useState<string | null>(null);
-  const [poll, setPoll] = useState<string | null>(null);
-  const [countryH, setCountryH] = useState<string | null>(null);
-  const [globalH, setGlobalH] = useState<string | null>(null);
   const [clientId, setClientId] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
@@ -83,6 +90,8 @@ export function AdvancedSettings({
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [importerPath, setImporterPath] = useState<string | null>(null);
   const [rulesets, setRulesets] = useState<number[] | null>(null);
+  const [countryOn, setCountryOn] = useState<boolean | null>(null);
+  const [globalOn, setGlobalOn] = useState<boolean | null>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const [maintMsg, setMaintMsg] = useState<string | null>(null);
   // the modal got crowded: one tab per subject
@@ -98,7 +107,8 @@ export function AdvancedSettings({
   const maint = async (
     a: Parameters<typeof postSync>[0],
     startMsg: string,
-    confirmMsg?: string
+    confirmMsg?: string,
+    doneMsg?: (r: Record<string, unknown>) => string
   ) => {
     if (confirmMsg && !appConfirm(confirmMsg)) return;
     setMaintMsg(startMsg);
@@ -106,7 +116,7 @@ export function AdvancedSettings({
       const r = await postSync(a);
       if ((r as { ok?: boolean }).ok === false)
         setMaintMsg(`Failed: ${String((r as { error?: string }).error ?? "unknown")}`);
-      else setMaintMsg("Started: tracked in the sync bar.");
+      else setMaintMsg(doneMsg?.(r) ?? "Started: tracked in the sync bar.");
     } catch (e) {
       setMaintMsg(`Failed: ${String(e)}`);
     }
@@ -136,18 +146,17 @@ export function AdvancedSettings({
             : {}),
         },
       };
-      // clamp instead of erroring: typing 91 saves the 60 ceiling
-      if (rpm != null && rpm !== "")
-        payload.apiRpm = Math.min(Math.max(Number(rpm) || 1, 1), data!.apiRpmMax);
-      if (poll != null) payload.pollIntervalSeconds = Number(poll);
-      if (countryH != null) payload.countryRecheckHours = Number(countryH);
-      if (globalH != null) payload.globalRecheckHours = Number(globalH);
       if (clientId != null && clientId !== "") payload.clientId = clientId;
       if (secret !== "") payload.clientSecret = secret;
       if (userId != null && userId !== "") payload.userId = userId;
       if (importerPath != null) payload.lazerImporterPath = importerPath;
       if (rulesets != null) payload.activeRulesets = rulesets;
       await postSettings(payload);
+      // only a switch that really changed: turning one on starts its sweep
+      if (sync && countryOn != null && countryOn === sync.sweeps.countryPaused)
+        await postSync(countryOn ? "country-sweep" : "country-pause");
+      if (sync && globalOn != null && globalOn !== sync.sweeps.globalTracking)
+        await postSync(globalOn ? "global-sweep" : "global-pause");
       return Boolean(payload.clientId || payload.clientSecret || payload.userId);
     },
     onSuccess: (oauthTouched) => {
@@ -303,50 +312,6 @@ export function AdvancedSettings({
           </Field>
         </div>
 
-        <h3>Synchronization</h3>
-        <div className="set-grid">
-          <Field
-            label="API rate (req/min)"
-            hint="Shared by EVERYTHING (score import, sweeps, packs…). Default 50 leaves headroom for the game's own traffic; 60 (the documented osu! API limit) is the maximum."
-          >
-            <input
-              type="number" min={1} max={data.apiRpmMax} step={1}
-              value={rpm ?? String(data.apiRpm)}
-              onChange={(e) => setRpm(e.target.value)}
-            />
-          </Field>
-          <Field
-            label="Score polling (s)"
-            hint="How often your recent scores are fetched (10 to 3600 s)"
-          >
-            <input
-              type="number" min={10} max={3600} step={10}
-              value={poll ?? String(data.pollIntervalSeconds)}
-              onChange={(e) => setPoll(e.target.value)}
-            />
-          </Field>
-          <Field
-            label={`Re-check ${lbl} (h)`}
-            hint="Age at which a held country #1 is re-checked (snipe detection). Runs on the next background tick (every 6 h max)."
-          >
-            <input
-              type="number" min={1} max={720} step={1}
-              value={countryH ?? String(data.countryRecheckHours)}
-              onChange={(e) => setCountryH(e.target.value)}
-            />
-          </Field>
-          <Field
-            label="Re-check global tops (h)"
-            hint="Age at which a held global top-100 position is re-checked. Runs on the next background tick, only while global tops tracking is enabled."
-          >
-            <input
-              type="number" min={1} max={720} step={1}
-              value={globalH ?? String(data.globalRecheckHours)}
-              onChange={(e) => setGlobalH(e.target.value)}
-            />
-          </Field>
-        </div>
-
         <h3>Rulesets</h3>
         <p className="set-note">
           Each extra ruleset enumerates its own catalog and imports your scores on its maps
@@ -383,6 +348,51 @@ export function AdvancedSettings({
             );
           })}
         </div>
+
+        {sync && (
+        <>
+        <h3>Leaderboard checks</h3>
+        <label
+          className="adv-toggle"
+          title={
+            auth?.connected
+              ? undefined
+              : "Needs a connected osu! account with supporter"
+          }
+        >
+          <input
+            type="checkbox"
+            disabled={!auth?.connected}
+            checked={countryOn ?? !sync.sweeps.countryPaused}
+            onChange={(e) => setCountryOn(e.target.checked)}
+          />
+          <span>
+            Re-check {lbl}{" "}
+            <span className="dim">
+              {auth?.connected
+                ? checkProgress(sync.sweeps.countryChecked, sync.sweeps.countryPending)
+                : "osu! account not connected"}
+            </span>
+          </span>
+        </label>
+        <label className="adv-toggle">
+          <input
+            type="checkbox"
+            checked={globalOn ?? sync.sweeps.globalTracking}
+            onChange={(e) => setGlobalOn(e.target.checked)}
+          />
+          <span>
+            Track global tops{" "}
+            <span className="dim">
+              {checkProgress(sync.sweeps.globalChecked, sync.sweeps.globalPending)}
+            </span>
+          </span>
+        </label>
+        <p className="set-note">
+          Run in the background. Your new bests are always checked right away.
+        </p>
+        </>
+        )}
 
         </>
         )}
@@ -710,6 +720,19 @@ export function AdvancedSettings({
             Catalog: if the number of maps looks wrong
           </span>
           <div className="set-maint">
+          <button
+            onClick={() =>
+              void maint(
+                "delta-now",
+                "Looking for new maps… (may take a few minutes)",
+                undefined,
+                (r) => `Done: +${fmtNum(Number(r.newMaps ?? 0))} map(s) added`
+              )
+            }
+            title="Adds the newly ranked and loved maps now. Runs on its own about once a day."
+          >
+            Catch up on new maps <span className="scope-tag">all modes</span>
+          </button>
           <button
             onClick={() =>
               void maint("repair-catalog", "Repairing the catalog…")

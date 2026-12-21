@@ -89,21 +89,11 @@ export const ScoreCurvePanel = memo(function ScoreCurvePanel({
   const x = (q: number) =>
     ML + ((q - xMin) / (xMax - xMin || 1)) * (W - ML - MR);
 
-  // Hybrid scale: linear up to 1M std, then LOGARITHMIC above (modded bests
-  // > 1M), otherwise the modded plateau crushes the rest of the curve.
-  const SPLIT = 1_000_000;
   const plotBot = H - MB;
   const plotH = plotBot - MT;
-  const yDataMax = Math.max(...buckets.map((b) => b.predicted));
-  const hasLog = yDataMax > SPLIT;
-  const logMax = yDataMax * 1.03;
-  const linFrac = hasLog ? 0.72 : 1; // height share for the 0..1M zone
-  const y = (v: number) => {
-    if (!hasLog || v <= SPLIT)
-      return plotBot - (Math.min(v, SPLIT) / SPLIT) * plotH * linFrac;
-    const t = Math.log(v / SPLIT) / Math.log(logMax / SPLIT);
-    return plotBot - plotH * linFrac - t * plotH * (1 - linFrac);
-  };
+  // at least 0..1M, higher when modded medians go above
+  const yMax = Math.max(1_000_000, ...buckets.map((b) => b.predicted * 1.03));
+  const y = (v: number) => plotBot - (v / yMax) * plotH;
 
   // <path> instead of <polyline>: a path's `d` is a CSS property, so the
   // browser can TRANSITION it, the curve glides when the time machine moves
@@ -116,8 +106,8 @@ export const ScoreCurvePanel = memo(function ScoreCurvePanel({
   const areaD = pts.length
     ? `M${x(xMin).toFixed(1)} ${plotBot}L${pts.join("L")}L${x(xMax).toFixed(1)} ${plotBot}Z`
     : "";
-  const yTicks = [0, 250_000, 500_000, 750_000, SPLIT];
-  if (hasLog) yTicks.push(Math.round(yDataMax));
+  const yTicks: number[] = [];
+  for (let v = 0; v <= yMax; v += 250_000) yTicks.push(v);
   // a labelled line per star, a light one per band
   const xTicks: number[] = [];
   const xMinor: number[] = [];
@@ -146,9 +136,7 @@ export const ScoreCurvePanel = memo(function ScoreCurvePanel({
             <g key={`y${v}`}>
               <line
                 x1={ML} x2={W - MR} y1={y(v)} y2={y(v)}
-                stroke={v === SPLIT ? "var(--fg-dim)" : "var(--border)"}
-                strokeOpacity={v === SPLIT ? 0.5 : 1}
-                strokeDasharray={v === SPLIT ? undefined : "3 4"}
+                stroke="var(--border)" strokeDasharray="3 4"
               />
               <text
                 x={ML - 8} y={y(v) + 3} textAnchor="end"
@@ -229,8 +217,7 @@ export const ScoreCurvePanel = memo(function ScoreCurvePanel({
         )}
       </div>
       <small>
-        one step per 0.1★ band = median of your standardised bests there ·
-        linear up to 1M, log above
+        one step per 0.1★ band = median of your standardised bests there
       </small>
     </div>
   );

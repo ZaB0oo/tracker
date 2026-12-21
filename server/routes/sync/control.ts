@@ -1,9 +1,9 @@
-/** The controls of the sync bar: status, start, pause, resume, poll now, the two sweeps. */
+/** The sync controls: status, start, per-mode pause and resume, the two sweeps, new maps. */
 import { Router } from "express";
 import { config } from "../../config.js";
 import { setState } from "../../db/db.js";
 import { getActiveRulesets } from "../../db/trackedRulesets.js";
-import { pauseBackfill, resumeBackfill } from "../../sync/backfill.js";
+import { resumeBackfill } from "../../sync/backfill.js";
 import {
   enrichCatalog,
   ensureCatalogComplete,
@@ -12,7 +12,6 @@ import {
 } from "../../sync/catalogTasks.js";
 import { pauseCountrySweep, runCountrySweep } from "../../sync/checks/country.js";
 import { pauseGlobalSweep, runGlobalSweep } from "../../sync/checks/global.js";
-import { pollRecentScores } from "../../sync/poll.js";
 import { runInitialSync } from "../../sync/scheduler.js";
 import { clearSyncErrors } from "../../sync/status.js";
 import { getDaemonStatus } from "../../sync/statusReport.js";
@@ -93,7 +92,7 @@ controlRouter.post("/sync/start", (req, res) => {
     return res.status(400).json({
       ok: false,
       error:
-        "osu! API credentials are not set: open Settings (menu) and fill in the Client ID / secret / user id first.",
+        "osu! API credentials are not set: open Settings and fill in the Client ID / secret / user id first.",
     });
   if (!getActiveRulesets().includes(0))
     return res
@@ -101,11 +100,6 @@ controlRouter.post("/sync/start", (req, res) => {
       .json({ ok: false, error: "enable osu! in Settings first" });
   setState("ruleset_started_0", "1");
   void runInitialSync({ skipCatalog: req.query.skipCatalog === "1" });
-  res.json({ ok: true });
-});
-
-controlRouter.post("/sync/pause", (_req, res) => {
-  pauseBackfill();
   res.json({ ok: true });
 });
 
@@ -127,27 +121,6 @@ controlRouter.post("/sync/backfill-resume/:r", (req, res) => {
   setState(`backfill_paused_m${r}`, "0");
   void resumeBackfill().catch((e) => console.error("[sync] backfill:", e));
   res.json({ ok: true });
-});
-
-controlRouter.post("/sync/resume", (_req, res) => {
-  for (const r of [0, 1, 2, 3]) setState(`backfill_paused_m${r}`, "0");
-  void resumeBackfill().catch((e) => console.error("[sync] backfill:", e));
-  res.json({ ok: true });
-});
-
-controlRouter.post("/sync/poll-now", async (_req, res) => {
-  try {
-    const n = await pollRecentScores();
-    if (n == null)
-      return res.json({
-        ok: true,
-        newScores: 0,
-        note: "a score check is already running: its result appears in the sync bar",
-      });
-    res.json({ ok: true, newScores: n });
-  } catch (e) {
-    res.status(500).json({ ok: false, error: String(e) });
-  }
 });
 
 // Manual catch-up of new ranked/loved maps (otherwise: auto ~1x/day)

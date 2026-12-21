@@ -55,18 +55,8 @@ export class RateLimiter {
     private sleep: (ms: number) => Promise<void> = (ms) =>
       new Promise((r) => setTimeout(r, ms))
   ) {
-    this._minIntervalMs = Math.ceil(60_000 / rpm);
-  }
-
-  get minIntervalMs(): number {
-    return this._minIntervalMs;
-  }
-
-  /** Change the rate on the fly (UI setting). Capped at `maxRpm` (60: the
-   * documented osu! limit). */
-  setRpm(rpm: number, maxRpm = 60): void {
-    const clamped = Math.min(Math.max(rpm, 1), Math.max(maxRpm, 1));
-    this._minIntervalMs = Math.ceil(60_000 / clamped);
+    // 60 req/min is the documented osu! limit: hard ceiling, no override
+    this._minIntervalMs = Math.ceil(60_000 / Math.min(rpm, 60));
   }
 
   get queueSizes() {

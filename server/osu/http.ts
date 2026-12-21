@@ -4,31 +4,9 @@
  * failures turned into retries.
  */
 import { config } from "../config.js";
-import { getState } from "../db/db.js";
 import { RateLimiter, RetryableError } from "./rateLimiter.js";
 
-/** 60 req/min is the documented osu! API limit: hard ceiling, no override. */
-export const MAX_RPM = 60;
-
-function initialRpm(): number {
-  try {
-    const v = Number(getState("api_rpm"));
-    if (Number.isFinite(v) && v >= 1 && v <= MAX_RPM) return v;
-  } catch {
-    /* DB not ready yet */
-  }
-  return config.apiRpm;
-}
-
-export const limiter = new RateLimiter(initialRpm());
-
-export function getCurrentRpm(): number {
-  return Math.round(60_000 / limiter.minIntervalMs);
-}
-
-export function applyApiRpm(rpm: number): void {
-  limiter.setRpm(rpm, MAX_RPM);
-}
+export const limiter = new RateLimiter(config.apiRpm);
 
 /**
  * fetch that converts NETWORK failures (DNS, dropped connection: "fetch
