@@ -5,6 +5,8 @@
  *   Never any burst: this is the strict reading of the "60/min" terms of use.
  * - Two priority levels: "high" (polling of new scores) always goes before
  *   "low" (backfill).
+ * - Cost: a request osu! bills as N (beatmaps-passed: one per set asked)
+ *   holds the next start back N intervals, like osu!'s own throttle does.
  * - Backoff: on 429 we honor Retry-After (otherwise exponential backoff), on
  *   5xx/network exponential backoff with jitter, max `maxRetries` attempts.
  */
@@ -15,6 +17,7 @@ interface Job<T> {
   run: () => Promise<T>;
   resolve: (v: T) => void;
   reject: (e: unknown) => void;
+  cost: number;
 }
 
 export class RetryableError extends Error {
@@ -28,6 +31,7 @@ export class RateLimiter {
   private low: Job<unknown>[] = [];
   private running = false;
   private lastStart = 0;
+  private lastCost = 1;
   private penaltyUntil = 0;
   private _minIntervalMs: number;
   /** Observer of retryable failures: lets the UI say "throttled, waiting Ns"
@@ -63,15 +67,15 @@ export class RateLimiter {
     return { high: this.high.length, low: this.low.length };
   }
 
-  schedule<T>(fn: () => Promise<T>, priority: Priority = "low"): Promise<T> {
+  schedule<T>(fn: () => Promise<T>, priority: Priority = "low", cost = 1): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const job: Job<T> = { run: () => this.withRetries(fn), resolve, reject };
+      const job: Job<T> = { run: () => this.withRetries(fn, cost), resolve, reject, cost };
       (priority === "high" ? this.high : this.low).push(job as Job<unknown>);
       void this.pump();
     });
   }
 
-  private async withRetries<T>(fn: () => Promise<T>): Promise<T> {
+  private async withRetries<T>(fn: () => Promise<T>, cost: number): Promise<T> {
     let attempt = 0;
     // The loop runs INSIDE the job's slot: retries go back through the global rate.
     for (;;) {
@@ -101,20 +105,21 @@ export class RateLimiter {
           Math.min(60_000, 1000 * 2 ** attempt) + Math.random() * 500;
         this.penaltyUntil = Math.max(this.penaltyUntil, this.now() + backoff);
         this.onBackoff?.(backoff, e.message);
-        await this.waitForSlot();
+        await this.waitForSlot(cost); // a retry is billed again
       }
     }
   }
 
-  private async waitForSlot(): Promise<void> {
+  private async waitForSlot(cost: number): Promise<void> {
     for (;;) {
       const now = this.now();
       const next = Math.max(
-        this.lastStart + this._minIntervalMs * this.slowFactor,
+        this.lastStart + this._minIntervalMs * this.slowFactor * this.lastCost,
         this.penaltyUntil
       );
       if (now >= next) {
         this.lastStart = now;
+        this.lastCost = cost;
         return;
       }
       await this.sleep(next - now);
@@ -128,7 +133,7 @@ export class RateLimiter {
       for (;;) {
         const job = this.high.shift() ?? this.low.shift();
         if (!job) break;
-        await this.waitForSlot();
+        await this.waitForSlot(job.cost);
         try {
           job.resolve(await job.run());
         } catch (e) {

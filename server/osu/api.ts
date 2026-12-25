@@ -47,8 +47,9 @@ export async function getCountryTopScores(
   }, priority);
 }
 
-/** Authenticated + rate-limited GET. 404 => NotFoundError (map never played, etc.). */
-async function apiGet<T>(pathAndQuery: string, priority: Priority): Promise<T> {
+/** Authenticated + rate-limited GET. 404 => NotFoundError (map never played, etc.).
+ * cost: what osu! bills the call, in requests (see RateLimiter). */
+async function apiGet<T>(pathAndQuery: string, priority: Priority, cost = 1): Promise<T> {
   return limiter.schedule(async () => {
     const auth = await getToken();
     const res = await netFetch(`${config.apiBase}${pathAndQuery}`, {
@@ -71,7 +72,38 @@ async function apiGet<T>(pathAndQuery: string, priority: Priority): Promise<T> {
     if (res.status >= 500) throw new RetryableError(`HTTP ${res.status}`);
     if (!res.ok) throw new Error(`HTTP ${res.status} on ${pathAndQuery}`);
     return (await res.json()) as T;
-  }, priority);
+  }, priority, cost);
+}
+
+/** The maps I ever played, any mode, fails included, most played first: 100 per page. */
+export async function getMostPlayed(
+  userId: number,
+  offset: number,
+  priority: Priority = "low"
+): Promise<{ beatmap_id: number }[]> {
+  return apiGet(`/users/${userId}/beatmapsets/most_played?limit=100&offset=${offset}`, priority);
+}
+
+/**
+ * The diffs of these sets I passed in `ruleset`, diff reduction mods (EZ, NF,
+ * HT) included. osu! bills it one request per set (RequestCost in osu-web).
+ * excludeConverts: native diffs only, otherwise converts played in `ruleset` too.
+ */
+export async function getBeatmapsPassed(
+  userId: number,
+  setIds: number[],
+  ruleset: number,
+  excludeConverts: boolean,
+  priority: Priority = "low"
+): Promise<number[]> {
+  if (setIds.length > 50) throw new Error("50 sets max per request");
+  const sets = setIds.map((id) => `beatmapset_ids[]=${id}`).join("&");
+  const res = await apiGet<{ beatmaps_passed: { id: number }[] }>(
+    `/users/${userId}/beatmaps-passed?${sets}&ruleset_id=${ruleset}&exclude_converts=${excludeConverts}&no_diff_reduction=false`,
+    priority,
+    setIds.length
+  );
+  return res.beatmaps_passed.map((b) => b.id);
 }
 
 /**

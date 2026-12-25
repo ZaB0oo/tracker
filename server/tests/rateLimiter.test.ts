@@ -92,6 +92,20 @@ describe("RateLimiter", () => {
     expect(rl.effectiveRpm).toBeGreaterThan(50);
   });
 
+  it("holds the next request back by the cost of the previous one", async () => {
+    const clock = virtualClock();
+    const rl = new RateLimiter(60, 3, clock.now, clock.sleep);
+    const starts: number[] = [];
+    await Promise.all([
+      rl.schedule(async () => starts.push(clock.now()), "low", 10),
+      rl.schedule(async () => starts.push(clock.now()), "high"),
+      rl.schedule(async () => starts.push(clock.now())),
+    ]);
+    // a call billed 10 requests counts as 10 slots of 1 s
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(10_000);
+    expect(starts[2] - starts[1]).toBe(1000);
+  });
+
   it("gives up after maxRetries", async () => {
     const clock = virtualClock();
     const rl = new RateLimiter(60, 2, clock.now, clock.sleep);

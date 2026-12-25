@@ -93,7 +93,7 @@ In the UI, click **"Start initial sync"** (or `curl -X POST http://localhost:372
 
    DMCA and delisted maps never show up in the search. Once the read is done, the app fetches them one by one from the list shipped in `server/db/seed-sets.json`, so a fresh install ends up with the full catalog on its own. That list says how many diffs each known set has in each mode (`{"v": 2, "sets": {"<set id>": <8 bits per mode>}}`), which is what lets it spend requests only on the modes you track and still notice a set that holds part of a mode's diffs. If something still looks off: `POST /api/sync/verify-year/<year>`, `POST /api/sync/import-set/<id>`, or the dump verification. Maintainers regenerate the list from a complete database with `npm run export-seed`.
 2. **Map details**: `GET /beatmaps?ids[]=` by batches of 50 for max_combo (the FC reference and the combo filter), object counts (the classic score formula needs them) and the `.osu` MD5 checksum (used by the collection export). ~1 h for the whole game. It runs after the catalog is complete, so the map count on screen is already the final one while it works.
-3. **Score import**: `GET /beatmaps/{id}/scores/users/{id}/all` for every diff. Resumable at any time: pause and resume in the UI, or just kill the process, only the unchecked maps are redone. Maps with no score are marked "never played".
+3. **Score import**: `GET /beatmaps/{id}/scores/users/{id}/all` for every diff you passed. The maps you played come first, listed by `users/{id}/beatmapsets/most_played` (100 per request). Every other map is then checked set by set with `users/{id}/beatmaps-passed`, and only the passed ones are fetched. Resumable at any time: pause and resume in the UI, or just kill the process, only the unchecked maps are redone. After a restart or an update it goes on by itself a minute later, unless that mode is paused. Maps with no score are marked "never played".
 
 While all this runs, **polling** is already active: every minute, your scores from the last 24 h are fetched at top priority.
 
@@ -136,7 +136,7 @@ One global queue, 50 req/min at most (the osu! limit is 60), evenly spaced. Poll
 
 osu! counts the total number of requests, not just the rate, so the app keeps that total down: leaderboard sweeps are spaced further apart, and the delay before a held position is re-checked grows with the number you hold (3 to 30 days).
 
-The score import runs on that same budget: roughly 150k maps at one request each, so about two days per mode. There is no shortcut. The API only gives your score on one beatmap at a time (`beatmaps/{id}/scores/users/{user}`), `users/{id}/scores/{type}` returns top-N lists, and the global `scores` feed cannot be filtered by user or beatmap and refuses old cursors. Scraping is not an option.
+The score import runs on that same budget. The API only gives your scores on one beatmap at a time (`beatmaps/{id}/scores/users/{user}/all`), `users/{id}/scores/{type}` returns top-N lists, and the global `scores` feed cannot be filtered by user or beatmap and refuses old cursors, so each map you passed costs one request. The maps you never passed are skipped: osu! bills `beatmaps-passed` one request per set, about four times less than asking each map. A player with a few thousand passes has nearly all their scores within a couple of hours; someone who passed most of the game still needs a day or more. Scraping is not an option.
 
 ## Score model: what is stored and why
 
@@ -209,7 +209,7 @@ server/
   sync/
     scheduler.ts       # what runs when: maintenance pass, fast lanes, initial sync
     poll.ts            # new scores, immediate leaderboard checks, notifications
-    backfill.ts        # resumable import of every score, map by map
+    backfill.ts        # resumable score import: played maps first, then the passed ones
     checks/            # country #1 and global position: requeue, fast lane, sweep
     catalog.ts         # API catalog enumeration + enrichment
     catalogTasks.ts    # catalog completion, daily delta, manual repairs

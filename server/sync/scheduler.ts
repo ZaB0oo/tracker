@@ -18,9 +18,9 @@ import {
   backfillMapAllModes,
   fillConvertAttrs,
   healNeverFetchedMaps,
+  importUnfinished,
   refreshStaleMultipliers,
   resumeBackfill,
-  startBackfill,
 } from "./backfill.js";
 import { importCatalogFromApi, recheckStatuses, repairOversizedSets } from "./catalog.js";
 import {
@@ -136,7 +136,11 @@ function startMapDetailsCatchUp(): void {
     .catch((e) => logError(e, "map details"))
     .finally(() => {
       running.enrichCatchup = false;
-    });
+    })
+    // a score import cut short (restart, update) goes on by itself, after
+    // the map details its FC detection reads, like the initial sync
+    .then(() => (importUnfinished() ? resumeBackfill() : undefined))
+    .catch((e) => logError(e, "score import"));
 }
 
 /**
@@ -231,7 +235,7 @@ export async function runInitialSync(opts?: { skipCatalog?: boolean }): Promise<
     await enrichCatalog();
 
     status.phase = "backfill";
-    await startBackfill();
+    await resumeBackfill();
     status.phase = "done";
     status.message = "Initial sync complete. Polling continues in the background.";
   } catch (e) {

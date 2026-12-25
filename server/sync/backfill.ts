@@ -1,6 +1,13 @@
 /**
  * Score import: fetches every score of the user map by map. A map is done once
  * its `fetched_at` is stamped, so the import resumes where it stopped.
+ *
+ * osu! has no way to get my scores on several maps at once, so the import
+ * avoids asking maps I never passed: a big import first lists the maps I
+ * played (step 1) and fetches them (step 2), then checks every other map set
+ * by set with beatmaps-passed and fetches only the passed ones (step 3).
+ * most_played alone would miss plays (old accounts, lazer plays sent too fast
+ * to be counted), step 3 is what makes the import complete.
  */
 import { config } from "../config.js";
 import { getDb, getState, setState } from "../db/db.js";
@@ -9,7 +16,13 @@ import { findStaleMultipliers } from "../logic/modMultiplier.js";
 import { markFetchedEmpty, recomputeFcForMap, refreshBest, saveScores } from "../logic/repo.js";
 import { rulesetDef, shortModeName } from "../logic/rulesets.js";
 import { bumpScoresVersion } from "../logic/scoreSql.js";
-import { getConvertAttrs, getScoreById, getUserBeatmapScores } from "../osu/api.js";
+import {
+  getBeatmapsPassed,
+  getConvertAttrs,
+  getMostPlayed,
+  getScoreById,
+  getUserBeatmapScores,
+} from "../osu/api.js";
 import { isUserConnected } from "../osu/auth.js";
 import type { SoloScore } from "../osu/types.js";
 import { runCountrySweep } from "./checks/country.js";
@@ -70,12 +83,67 @@ export async function backfillMapAllModes(
       await backfillMap(beatmapId, priority, errCtx, r);
 }
 
-/** Starts a pass without checking for a running one (the initial pipeline's entry). */
-export async function startBackfill(): Promise<void> {
+/** The played-maps list of a big import (step 1), JSON array of beatmap ids. */
+const PLAYED_KEY = "backfill_played";
+/** Backlog from which step 1 pays off: a heavy player's list is ~1,000 pages. */
+const PLAYED_LIST_MIN_PENDING = 10_000;
+/** Sets per beatmaps-passed call. Billed one request per set, so a batch of
+ * 10 holds the next request (the 1-minute score poll included) ~12 s at most. */
+const PASSED_BATCH = 10;
+
+/** Maps not fetched yet in the native passes (map mode = ruleset) of these rulesets. */
+function nativePending(rulesets: number[]): number {
+  if (rulesets.length === 0) return 0;
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS n FROM beatmaps b
+       LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = b.ruleset
+       WHERE b.ruleset IN (${sqlIn(rulesets)}) AND u.fetched_at IS NULL`
+    )
+    .get() as { n: number };
+  return row.n;
+}
+
+/**
+ * STEP 1: the maps I played, from most_played (100 per request). Kept in
+ * sync_state so a restart does not list them again.
+ */
+async function listPlayedMaps(): Promise<void> {
+  backfillPass.label = "score import · listing played maps";
+  const ids: number[] = [];
+  try {
+    for (let offset = 0; ; offset += 100) {
+      // every mode paused: nothing kept, listed again on resume
+      if (getStartedRulesets().every(isBackfillModePaused)) return;
+      const page = await getMostPlayed(config.osuUserId, offset);
+      if (page.length === 0) break;
+      for (const p of page) ids.push(p.beatmap_id);
+    }
+  } catch (e) {
+    // the list only sets the order: step 3 still checks every map
+    logError(e, "listing played maps");
+  }
+  // the catalog's maps only: the list also holds graveyard and unranked plays
+  const kept = getDb()
+    .prepare(
+      `SELECT json_group_array(id) AS ids, COUNT(*) AS n FROM beatmaps
+       WHERE id IN (SELECT value FROM json_each(?))`
+    )
+    .get(JSON.stringify(ids)) as { ids: string; n: number };
+  setState(PLAYED_KEY, kept.ids);
+  logActivity("scores", `${kept.n} played maps found, imported first`);
+}
+
+/** One import pass. Through resumeBackfill only: never two at once. */
+async function startBackfill(): Promise<void> {
   const db = getDb();
   status.backfill.running = true;
   status.message = "Score backfill in progress (resumable)...";
   try {
+    const active = getStartedRulesets().filter((r) => !isBackfillModePaused(r));
+    if (getState(PLAYED_KEY) == null && nativePending(active) >= PLAYED_LIST_MIN_PENDING)
+      await listPlayedMaps();
+
     // Queue order: std first, then each active ruleset's SPECIFIC maps, then
     // the CONVERTS of each active ruleset (std maps played in that mode),
     // the cheap high-value passes go before the huge convert grind. Each pass
@@ -101,37 +169,77 @@ export async function startBackfill(): Promise<void> {
         skippedPaused.add(shortModeName(pass.ruleset));
         continue; // paused mode: skip
       }
-      backfillPass.label =
-        pass.label === "score import" ? "score import (standard)" : pass.label;
+      const name = pass.label === "score import" ? "score import (standard)" : pass.label;
       backfillPass.ruleset = pass.ruleset;
-      const nextBatch = db.prepare(
-        `SELECT b.id FROM beatmaps b
+      const native = pass.mapMode === pass.ruleset;
+      const unfetched = `FROM beatmaps b
          LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${pass.ruleset}
-         WHERE b.ruleset = ${pass.mapMode} AND u.fetched_at IS NULL
-         ORDER BY b.id
-         LIMIT 200`
+         WHERE b.ruleset = ${pass.mapMode} AND u.fetched_at IS NULL`;
+      const fetchOne = async (id: number) => {
+        const scores = await backfillMap(id, "low", `${pass.label} map ${id}`, pass.ruleset);
+        if (scores)
+          logActivity(
+            pass.label,
+            () => `${mapLabel(id)}${scores.length ? ` · ${scores.length} score(s)` : ""}`
+          );
+      };
+
+      // STEP 2: the maps I played first. Native passes only: most_played does
+      // not say which mode a std map was played in, converts go to step 3.
+      if (native && getState(PLAYED_KEY) != null) {
+        backfillPass.label = `${name} · played maps`;
+        const nextPlayed = db.prepare(
+          `SELECT b.id ${unfetched}
+             AND b.id IN (SELECT value FROM json_each(
+               (SELECT value FROM sync_state WHERE key = '${PLAYED_KEY}')))
+           ORDER BY b.id LIMIT 200`
+        );
+        for (;;) {
+          if (isBackfillModePaused(pass.ruleset)) continue nextPass; // paused mid-pass
+          const ids = (nextPlayed.all() as { id: number }[]).map((r) => r.id);
+          if (ids.length === 0) break;
+          for (const id of ids) {
+            if (isBackfillModePaused(pass.ruleset)) continue nextPass;
+            await fetchOne(id);
+          }
+        }
+      }
+
+      // STEP 3: every other map, checked set by set; only the passed ones are
+      // fetched. Failed scores are never stored, so a map I never passed has
+      // nothing to import.
+      backfillPass.label = `${name} · other maps`;
+      const nextSets = db.prepare(
+        `SELECT DISTINCT b.beatmapset_id AS id ${unfetched}
+         ORDER BY b.beatmapset_id LIMIT ${PASSED_BATCH}`
+      );
+      const inSets = db.prepare(
+        `SELECT b.id ${unfetched} AND b.beatmapset_id IN (SELECT value FROM json_each(?))
+         ORDER BY b.id`
       );
       for (;;) {
-        if (isBackfillModePaused(pass.ruleset)) continue nextPass; // paused mid-pass
-        const ids = (nextBatch.all() as { id: number }[]).map((r) => r.id);
-        if (ids.length === 0) break; // pass done, next one
+        if (isBackfillModePaused(pass.ruleset)) continue nextPass;
+        const sets = (nextSets.all() as { id: number }[]).map((r) => r.id);
+        if (sets.length === 0) break; // pass done, next one
+        const ids = (inSets.all(JSON.stringify(sets)) as { id: number }[]).map((r) => r.id);
+        let passed: Set<number> | null = null;
+        try {
+          passed = new Set(
+            await getBeatmapsPassed(config.osuUserId, sets, pass.ruleset, native)
+          );
+        } catch (e) {
+          logError(e, `${pass.label} passed check`); // null: every map is asked
+        }
         for (const id of ids) {
           if (isBackfillModePaused(pass.ruleset)) continue nextPass;
-          const scores = await backfillMap(
-            id,
-            "low",
-            `${pass.label} map ${id}`,
-            pass.ruleset
-          );
-          if (scores)
-            logActivity(
-              pass.label,
-              () =>
-                `${mapLabel(id)}${scores.length ? ` · ${scores.length} score(s)` : ""}`
-            );
+          if (passed && !passed.has(id)) markFetchedEmpty(id, pass.ruleset);
+          else await fetchOne(id);
         }
       }
     }
+    // the list only orders a big import: dropped once it is done
+    if (nativePending(getStartedRulesets()) === 0)
+      db.prepare("DELETE FROM sync_state WHERE key = ?").run(PLAYED_KEY);
     // Paused modes were skipped: say it loudly, otherwise "the backfill does
     // nothing" with no clue why (the flag survives restarts on purpose)
     if (skippedPaused.size > 0)
@@ -154,9 +262,26 @@ export async function startBackfill(): Promise<void> {
   }
 }
 
-export async function resumeBackfill(): Promise<void> {
-  if (status.backfill.running) return;
-  await startBackfill();
+/** A started, unpaused mode still has maps to fetch: an import cut short. */
+export function importUnfinished(): boolean {
+  const pending = getDb().prepare(
+    `SELECT EXISTS (SELECT 1 FROM beatmaps b
+       LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ?
+       WHERE b.ruleset IN (?, 0) AND u.fetched_at IS NULL) AS p`
+  );
+  return getStartedRulesets().some(
+    (r) => !isBackfillModePaused(r) && (pending.get(r, r) as { p: number }).p === 1
+  );
+}
+
+let inFlight: Promise<void> | null = null;
+
+/** Runs the import, or joins the one already running (the initial sync, the
+ * resume button and the automatic resume can all ask at the same time). */
+export function resumeBackfill(): Promise<void> {
+  return (inFlight ??= startBackfill().finally(() => {
+    inFlight = null;
+  }));
 }
 
 /**
