@@ -31,6 +31,10 @@ export function getDb(): DatabaseSync {
   // temp b-trees: the dashboard aggregates group/sort over 150k+ rows.
   fresh.exec("PRAGMA cache_size = -65536");
   fresh.exec("PRAGMA temp_store = MEMORY");
+  // Memory-mapped reads: a score row carries the raw API JSON (~1 KB), so
+  // each dashboard aggregate over scores walks the whole table; mapped
+  // instead of read() page by page, the recompute after a new score halves.
+  fresh.exec("PRAGMA mmap_size = 1073741824");
   applySchema(fresh);
   db = fresh;
   analyzeOnce(db);

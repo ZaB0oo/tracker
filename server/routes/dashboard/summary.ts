@@ -8,8 +8,8 @@ import { viewScope, type ViewScope } from "../scope.js";
 
 export const summaryRouter = Router();
 
-// The summary runs 13 aggregates over the whole pool (~10 s on a full osu!
-// catalog) and is asked for on every visit. Dropped as soon as a score lands
+// The summary runs a handful of aggregates over the whole pool (seconds on a
+// full osu! catalog) and is asked for on every visit. Dropped as soon as a score lands
 // (a fresh play shows up at once) and after a minute, so the map count still
 // climbs while an import runs.
 const cached = readCache<unknown>({ max: 16, ttlMs: 60_000 });
@@ -172,23 +172,33 @@ function completionQueries(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
          ) om ON om.beatmap_id = b.id`
       : "";
   const FLAGS_JOIN = `LEFT JOIN scores bs ON bs.id = u.best_lazer_score_id ${ONEM_JOIN}`;
-  const GAUGE_COLS = `,
-    SUM(CASE WHEN bs.fc_state = 0 THEN 1 ELSE 0 END) pfc,
-    SUM(CASE WHEN bs.rank IN ('X','XH') THEN 1 ELSE 0 END) ss,
-    SUM(CASE WHEN bs.rank IN ('S','SH') THEN 1 ELSE 0 END) gradeS,
-    SUM(CASE WHEN bs.rank = 'A' THEN 1 ELSE 0 END) gradeA,
-    SUM(CASE WHEN bs.rank = 'B' THEN 1 ELSE 0 END) gradeB,
-    SUM(CASE WHEN bs.rank = 'C' THEN 1 ELSE 0 END) gradeC,
-    SUM(CASE WHEN bs.rank = 'D' THEN 1 ELSE 0 END) gradeD,
-    SUM(CASE WHEN u.played = 1 AND COALESCE(u.best_fc, 0) = 0 THEN 1 ELSE 0 END) nonfc,
-    SUM(CASE WHEN u.global_rank = 1 THEN 1 ELSE 0 END) top1,
-    SUM(CASE WHEN u.global_rank <= 8 THEN 1 ELSE 0 END) top8,
-    SUM(CASE WHEN u.global_rank <= 15 THEN 1 ELSE 0 END) top15,
-    SUM(CASE WHEN u.global_rank <= 25 THEN 1 ELSE 0 END) top25,
-    SUM(CASE WHEN u.global_rank <= 50 THEN 1 ELSE 0 END) top50,
-    SUM(CASE WHEN u.global_rank <= 100 THEN 1 ELSE 0 END) top100${
-      R === 3 ? ",\n    SUM(CASE WHEN om.beatmap_id IS NOT NULL THEN 1 ELSE 0 END) onem" : ""
+  // per map, 0 or 1 each, summed per bucket below (the column order IS the
+  // order of the fields in every bucket row)
+  const FLAG_COLS = `
+    CASE WHEN u.played = 1 THEN 1 ELSE 0 END played,
+    COALESCE(u.country_first, 0) country,
+    COALESCE(u.best_fc, 0) fc,
+    CASE WHEN bs.fc_state = 0 THEN 1 ELSE 0 END pfc,
+    CASE WHEN bs.rank IN ('X','XH') THEN 1 ELSE 0 END ss,
+    CASE WHEN bs.rank IN ('S','SH') THEN 1 ELSE 0 END gradeS,
+    CASE WHEN bs.rank = 'A' THEN 1 ELSE 0 END gradeA,
+    CASE WHEN bs.rank = 'B' THEN 1 ELSE 0 END gradeB,
+    CASE WHEN bs.rank = 'C' THEN 1 ELSE 0 END gradeC,
+    CASE WHEN bs.rank = 'D' THEN 1 ELSE 0 END gradeD,
+    CASE WHEN u.played = 1 AND COALESCE(u.best_fc, 0) = 0 THEN 1 ELSE 0 END nonfc,
+    CASE WHEN u.global_rank = 1 THEN 1 ELSE 0 END top1,
+    CASE WHEN u.global_rank <= 8 THEN 1 ELSE 0 END top8,
+    CASE WHEN u.global_rank <= 15 THEN 1 ELSE 0 END top15,
+    CASE WHEN u.global_rank <= 25 THEN 1 ELSE 0 END top25,
+    CASE WHEN u.global_rank <= 50 THEN 1 ELSE 0 END top50,
+    CASE WHEN u.global_rank <= 100 THEN 1 ELSE 0 END top100${
+      R === 3 ? ",\n    CASE WHEN om.beatmap_id IS NOT NULL THEN 1 ELSE 0 END onem" : ""
     }`;
+  const FLAGS = [
+    "played", "country", "fc", "pfc", "ss", "gradeS", "gradeA", "gradeB", "gradeC",
+    "gradeD", "nonfc", "top1", "top8", "top15", "top25", "top50", "top100",
+    ...(R === 3 ? ["onem"] : []),
+  ];
 
   // Converts bucket by their PER-MODE attributes (like /table and /snapshot):
   // without this the live "by star rating"/"by max combo" panels and the time
@@ -202,62 +212,54 @@ function completionQueries(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
   const COMBO_EXPR =
     R === 0 ? "b.max_combo" : "COALESCE(ca.max_combo, b.max_combo)";
 
-  const bySr = db
+  // ONE join of the pool to the bests, materialised once and then grouped
+  // per panel: these were ten GROUP BYs, each joining the whole catalog to
+  // the bests again (~0.4 s apiece on a full osu! catalog). Same buckets
+  // (capped integer of the attribute, a NULL attribute left out), same sums,
+  // same order.
+  const cap = (expr: string, n: number) => `MIN(CAST(${expr} AS INTEGER), ${n})`;
+  // [payload key, name of the bucket field, bucket column, rows kept]
+  const DIMS: [string, string, string, string][] = [
+    ["bySr", "sr", "k_sr", "k_sr IS NOT NULL"],
+    // a ranked date strftime cannot read still counts, under a NULL year
+    ["byYear", "year", "k_year", "dated"],
+    ["byAr", "bucket", "k_ar", "k_ar IS NOT NULL"],
+    ["byOd", "bucket", "k_od", "k_od IS NOT NULL"],
+    ["byHp", "bucket", "k_hp", "k_hp IS NOT NULL"],
+    ["byCs", "bucket", "k_cs", "k_cs IS NOT NULL"],
+    ["byLen", "bucket", "k_len", "k_len IS NOT NULL"],
+    ["byCombo", "bucket", "k_combo", "k_combo IS NOT NULL"],
+    ["byStatus", "bucket", "k_status", "1"],
+  ];
+  const SUMS = FLAGS.map((f) => `SUM(${f}) ${f}`).join(", ");
+  const grouped = db
     .prepare(
-      `SELECT MIN(CAST(${SR_EXPR} AS INTEGER), 10) sr,
-        COUNT(*) total, SUM(CASE WHEN u.played = 1 THEN 1 ELSE 0 END) played,
-        SUM(COALESCE(u.country_first, 0)) country,
-        SUM(COALESCE(u.best_fc, 0)) fc${GAUGE_COLS}
-       FROM beatmaps b LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
-       ${FLAGS_JOIN} ${CA_JOIN}
-       WHERE ${POOL} AND b.status IN ${STATUSES} AND ${SR_EXPR} IS NOT NULL
-       GROUP BY sr ORDER BY sr`
-    )
-    .all();
-
-  const byYear = db
-    .prepare(
-      `SELECT strftime('%Y', st.ranked_date) year,
-        COUNT(*) total, SUM(CASE WHEN u.played = 1 THEN 1 ELSE 0 END) played,
-        SUM(COALESCE(u.country_first, 0)) country,
-        SUM(COALESCE(u.best_fc, 0)) fc${GAUGE_COLS}
-       FROM beatmaps b
-       JOIN beatmapsets st ON st.id = b.beatmapset_id
-       LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
-       ${FLAGS_JOIN}
-       WHERE ${POOL} AND b.status IN ${STATUSES} AND st.ranked_date IS NOT NULL
-       GROUP BY year ORDER BY year`
-    )
-    .all();
-
-  // Generic distributions by capped integer bucket (AR/OD/HP/CS, length, combo)
-  const dist = (expr: string, cap: number) =>
-    db
-      .prepare(
-        `SELECT MIN(CAST(${expr} AS INTEGER), ${cap}) AS bucket,
-          COUNT(*) total, SUM(CASE WHEN u.played = 1 THEN 1 ELSE 0 END) played,
-          SUM(COALESCE(u.country_first, 0)) country,
-          SUM(COALESCE(u.best_fc, 0)) fc${GAUGE_COLS}
-         FROM beatmaps b LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
+      `WITH f AS MATERIALIZED (
+         SELECT ${cap(SR_EXPR, 10)} k_sr,
+           st.ranked_date IS NOT NULL dated, strftime('%Y', st.ranked_date) k_year,
+           ${cap("b.ar", 10)} k_ar, ${cap("b.od", 10)} k_od, ${cap("b.hp", 10)} k_hp,
+           -- mania: the "CS" dimension IS the key count, not the raw circle
+           -- size, capped at 18: dual-stage maps go up to 9K+9K
+           ${cap(R === 3 ? maniaKeysSql() : "b.cs", R === 3 ? 18 : 10)} k_cs,
+           ${cap("b.total_length / 60", 10)} k_len,
+           ${cap(`${COMBO_EXPR} / 250`, 10)} k_combo,
+           CASE WHEN b.status = 4 THEN 'loved' ELSE 'ranked' END k_status,${FLAG_COLS}
+         FROM beatmaps b
+         LEFT JOIN beatmapsets st ON st.id = b.beatmapset_id
+         LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
          ${FLAGS_JOIN} ${CA_JOIN}
-         WHERE ${POOL} AND b.status IN ${STATUSES} AND ${expr} IS NOT NULL
-         GROUP BY bucket ORDER BY bucket`
-      )
-      .all();
-
-  // hero rows (Global / Ranked / Loved): same gauges, bucketed by status
-  const byStatus = db
-    .prepare(
-      `SELECT CASE WHEN b.status = 4 THEN 'loved' ELSE 'ranked' END AS bucket,
-        COUNT(*) total, SUM(CASE WHEN u.played = 1 THEN 1 ELSE 0 END) played,
-        SUM(COALESCE(u.country_first, 0)) country,
-        SUM(COALESCE(u.best_fc, 0)) fc${GAUGE_COLS}
-       FROM beatmaps b LEFT JOIN beatmap_user u ON u.beatmap_id = b.id AND u.ruleset = ${R}
-       ${FLAGS_JOIN}
-       WHERE ${POOL} AND b.status IN ${STATUSES}
-       GROUP BY bucket`
+         WHERE ${POOL} AND b.status IN ${STATUSES})
+       ${DIMS.map(
+         ([dim, , k, keep]) =>
+           `SELECT '${dim}' dim, ${k} k, COUNT(*) total, ${SUMS} FROM f WHERE ${keep} GROUP BY ${k}`
+       ).join("\n UNION ALL ")}
+       ORDER BY dim, k`
     )
-    .all();
+    .all() as ({ dim: string; k: unknown } & Record<string, unknown>)[];
+  const panels: Record<string, Record<string, unknown>[]> = {};
+  for (const [dim] of DIMS) panels[dim] = [];
+  for (const { dim, k, ...sums } of grouped)
+    panels[dim].push({ [DIMS.find((d) => d[0] === dim)![1]]: k, ...sums });
 
   // Playback-rate histogram (0.1 buckets, 0.5x-2.0x): the rate of each map's
   // BEST. Unlike the other dimensions a rate is a property of the SCORE, so
@@ -293,18 +295,7 @@ function completionQueries(db: DatabaseSync, { R, POOL, STATUSES }: ViewScope) {
     .all();
 
   return {
-    bySr,
-    byYear,
-    byAr: dist("b.ar", 10),
-    byOd: dist("b.od", 10),
-    byHp: dist("b.hp", 10),
-    // mania: the "CS" dimension IS the key count, not the raw circle size. Capped
-    // at 18 because dual-stage maps go up to 9K+9K: stopping at 10 hid every one
-    // of them behind a single "10+" bucket.
-    byCs: dist(R === 3 ? maniaKeysSql() : "b.cs", R === 3 ? 18 : 10),
-    byLen: dist("b.total_length / 60", 10), // one-minute buckets
-    byCombo: dist(`${COMBO_EXPR} / 250`, 10), // buckets of 250, 2500+
-    byStatus,
+    ...panels,
     byRate,
   };
 }

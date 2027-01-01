@@ -3,6 +3,7 @@ import { getDb } from "../db/db.js";
 import { parseRulesetParam } from "../logic/rulesets.js";
 import { PP_SQL } from "../logic/scoreSql.js";
 import { fillSrMods } from "./metrics.js";
+import { readCache } from "./readCache.js";
 import { viewScope } from "./scope.js";
 
 export const historyRouter = Router();
@@ -31,10 +32,12 @@ const CLEARS_SELECT = `SELECT s.id, s.ended_at, s.rank, s.accuracy, s.total_scor
  * GET /api/clears, history of ALL my scores (not just the bests),
  * newest to oldest.
  */
+const dayTotal = readCache<number>({ max: 32 });
+
 historyRouter.get("/clears", (req, res) => {
   const db = getDb();
   const q = req.query as Record<string, string | undefined>;
-  const { R, POOL, STATUSES } = viewScope(req);
+  const { R, POOL, STATUSES, key } = viewScope(req);
   const { limit, offset } = paging(q);
   const day = q.day && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : null;
 
@@ -54,16 +57,20 @@ historyRouter.get("/clears", (req, res) => {
       )
       .all({ day }) as ({ beatmap_id: number; mods: string } & Record<string, unknown>)[];
     const withSr = fillSrMods(rows, R, (r) => r.beatmap_id);
-    const total = (
-      db
-        .prepare(
-          `SELECT COUNT(DISTINCT s.beatmap_id) c FROM scores s
-           JOIN beatmaps b ON b.id = s.beatmap_id
-           WHERE ${POOL} AND b.status IN ${STATUSES} AND s.ruleset = ${R}
-             AND s.passed = 1 AND date(s.ended_at) = ?`
-        )
-        .get(day) as { c: number }
-    ).c;
+    // a scan of every score, kept until the next one; the rows above are not
+    // cached, their modded ratings fill in over the next requests
+    const total = dayTotal(`${key}|${day}`, () =>
+      (
+        db
+          .prepare(
+            `SELECT COUNT(DISTINCT s.beatmap_id) c FROM scores s
+             JOIN beatmaps b ON b.id = s.beatmap_id
+             WHERE ${POOL} AND b.status IN ${STATUSES} AND s.ruleset = ${R}
+               AND s.passed = 1 AND date(s.ended_at) = ?`
+          )
+          .get(day) as { c: number }
+      ).c
+    );
     return res.json({ rows: withSr, total });
   }
 

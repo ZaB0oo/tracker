@@ -29,7 +29,7 @@ recordsRouter.get("/records", (req, res) => {
   const cacheKey = `${R}|${POOL}|${STATUSES}|${day ?? "live"}`;
   const hit = recordsCache.get(cacheKey);
   // TTL on top of the version: the global sweep moves ranks (the avg
-  // position tile) without bumping the scores version
+  // position tile) without bumping the scores version, see below
   if (
     hit && hit.version === version && !hit.srPending &&
     Date.now() - hit.at < 60_000
@@ -89,9 +89,12 @@ recordsRouter.get("/records", (req, res) => {
   // nomod rating says). The cache only fills lazily: rank the candidates by
   // an optimistic ceiling (nomod rating times generous mod factors, over-
   // estimating only widens the pool), then walk down until even the ceiling
-  // cannot beat the best real value seen. Misses are queued in the
-  // background; while any is pending the payload is NOT cached, so the 60s
-  // refetch picks them up.
+  // cannot beat the best real value seen. The first 1000 rows usually settle
+  // it; when they run out first (thousands of DT plays can carry a ceiling
+  // above a 7.2* nomod FC, which then lost to a 7.04* DT one), every play
+  // whose ceiling still beats the best found is walked as well. Misses are
+  // queued in the background; while any is pending the payload is NOT
+  // cached, so the 60s refetch picks them up.
   const SR_CEIL = `${SR}
     * (CASE WHEN s.mods LIKE '%DT%' OR s.mods LIKE '%NC%' OR s.mods LIKE '%WU%'
        THEN 1.8 ELSE 1 END)
@@ -99,53 +102,82 @@ recordsRouter.get("/records", (req, res) => {
   const cachedSr = db.prepare(
     "SELECT star_rating FROM modded_sr WHERE beatmap_id = ? AND ruleset = ? AND mods = ?"
   );
+  type Cand = Record<string, unknown> & { mapId: number; mods: string; value: number; ceil: number };
+  type Best = (Record<string, unknown> & { value: number }) | null;
   let srPending = false;
   const bestBySr = (extra: string) => {
-    const cands = db
-      .prepare(
+    const select = (tail: string) =>
+      db.prepare(
         `SELECT ${MAP_COLS}, s.ended_at AS at, s.mods AS mods, s.rate AS rate,
            ${SR} AS value, ${SR_CEIL} AS ceil
-         ${ALL} ${extra} AND ${SR} IS NOT NULL AND b.status IN ${SR_STATUSES}
-         ORDER BY ceil DESC LIMIT 1000`
-      )
-      .all() as (Record<string, unknown> & {
-      mapId: number;
-      mods: string;
-      value: number;
-      ceil: number;
-    })[];
-    let best: (Record<string, unknown> & { value: number }) | null = null;
-    for (const c of cands) {
-      // bound: candidates come in ceiling order, so once even the ceiling
-      // cannot beat the best real value found, none of the rest can either
-      if (best != null && c.ceil <= best.value) break;
-      const played = srMods(c.mods);
-      let sr = c.value;
-      if (played.length > 0) {
-        const hit = cachedSr.get(c.mapId, R, srModsKey(played)) as
-          | { star_rating: number | null }
-          | undefined;
-        // a stored null is a permanent failure: keep the nomod rating
-        if (hit) sr = hit.star_rating ?? c.value;
-        else {
-          srPending = true;
-          queueModdedSr(c.mapId, played, srModsKey(played), R);
+         ${ALL} ${extra} AND ${SR} IS NOT NULL AND b.status IN ${SR_STATUSES} ${tail}`
+      );
+    let queued = 0;
+    const walk = (cands: Cand[], start: Best): Best => {
+      let best = start;
+      for (const c of cands) {
+        // bound: candidates come in ceiling order, so once even the ceiling
+        // cannot beat the best real value found, none of the rest can either
+        if (best != null && c.ceil <= best.value) break;
+        const played = srMods(c.mods);
+        let sr = c.value;
+        if (played.length > 0) {
+          const hit = cachedSr.get(c.mapId, R, srModsKey(played)) as
+            | { star_rating: number | null }
+            | undefined;
+          // a stored null is a permanent failure: keep the nomod rating
+          if (hit) sr = hit.star_rating ?? c.value;
+          else {
+            srPending = true;
+            // the downloads behind these run one at a time: 1000 per call at
+            // most, like the window alone allowed, so the poll never waits long
+            if (queued++ < 1000) queueModdedSr(c.mapId, played, srModsKey(played), R);
+          }
+        }
+        if (best == null || sr > best.value) {
+          const { mods: _raw, ceil: _c, ...entry } = c;
+          best = { ...entry, value: sr, mods: played.map((m) => m.acronym) };
         }
       }
-      if (best == null || sr > best.value) {
-        const { mods: _raw, ceil: _c, ...entry } = c;
-        best = { ...entry, value: sr, mods: played.map((m) => m.acronym) };
-      }
-    }
-    return best;
+      return best;
+    };
+    const first = select("ORDER BY ceil DESC LIMIT 1000").all() as Cand[];
+    const best = walk(first, null);
+    // the window ran out before the bound settled it
+    return first.length === 1000 && best != null && first[999].ceil > best.value
+      ? walk(select(`AND ${SR_CEIL} > ? ORDER BY ceil DESC`).all(best.value) as Cand[], best)
+      : best;
   };
 
-  // a cached payload whose star records were still waiting on the modded-SR
-  // fill: refresh JUST those two (two 100-row windows) and keep the rest
+  // mean global position over the checked maps of the scope. Live state
+  // only: snapshots replay tier counts, not exact positions, so the strip
+  // hides the tile in the time machine.
+  const avgGlobalRank = () =>
+    (
+      db
+        .prepare(
+          `SELECT ROUND(AVG(u.global_rank), 1) v FROM beatmap_user u
+           JOIN beatmaps b ON b.id = u.beatmap_id AND u.ruleset = ${R}
+           WHERE ${POOL} AND b.status IN ${STATUSES}
+             AND u.global_rank IS NOT NULL`
+        )
+        .get() as { v: number | null }
+    ).v;
+
+  // Same scores: only what moves without a new one is redone, the rest
+  // stays. The star records while their modded ratings are still filling;
+  // the mean position once a minute. Lumped together, past the minute every
+  // request redid both star walks while the position never refreshed.
   if (hit && hit.version === version) {
-    hit.payload.bestFcSr = bestBySr("AND s.fc_state <= 1");
-    hit.payload.bestSsSr = bestBySr("AND s.rank IN ('X','XH')");
-    hit.srPending = srPending;
+    if (hit.srPending) {
+      hit.payload.bestFcSr = bestBySr("AND s.fc_state <= 1");
+      hit.payload.bestSsSr = bestBySr("AND s.rank IN ('X','XH')");
+      hit.srPending = srPending;
+    }
+    if (Date.now() - hit.at >= 60_000) {
+      (hit.payload.stats as Record<string, unknown>).avgGlobalRank = avgGlobalRank();
+      hit.at = Date.now();
+    }
     recordsCache.delete(cacheKey); // LRU touch
     recordsCache.set(cacheKey, hit);
     return res.json(hit.payload);
@@ -242,19 +274,7 @@ recordsRouter.get("/records", (req, res) => {
       weightedPp,
       weightedPpOfficial,
       avgPp: ppTotals.n > 0 ? totalPp / ppTotals.n : null,
-      // mean global position over the checked maps of the scope. Live state
-      // only: snapshots replay tier counts, not exact positions, so the
-      // strip hides the tile in the time machine.
-      avgGlobalRank: (
-        db
-          .prepare(
-            `SELECT ROUND(AVG(u.global_rank), 1) v FROM beatmap_user u
-             JOIN beatmaps b ON b.id = u.beatmap_id AND u.ruleset = ${R}
-             WHERE ${POOL} AND b.status IN ${STATUSES}
-               AND u.global_rank IS NOT NULL`
-          )
-          .get() as { v: number | null }
-      ).v,
+      avgGlobalRank: avgGlobalRank(),
     },
   };
   recordsCache.set(cacheKey, { version, payload, srPending, at: Date.now() });
